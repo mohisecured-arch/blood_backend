@@ -1,0 +1,480 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  BloodRequestStatus,
+  DonorApprovalStatus,
+  LocationType,
+  Prisma,
+  RoleName,
+} from '@prisma/client';
+import { Roles } from '../../common/decorators/auth.decorators';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { PaginationQueryDto } from '../../common/utils/pagination.dto';
+import { AuditService } from '../audit/audit.service';
+import { CampaignsService } from '../campaigns/campaigns.service';
+import { ContentService } from '../content/content.service';
+import { DonationsService } from '../donations/donations.service';
+import {
+  CreateLocationDto,
+  UpdateLocationDto,
+} from '../locations/dto/location.dto';
+import { LocationsService } from '../locations/locations.service';
+import { ReportsService } from '../reports/reports.service';
+import { UsersService } from '../users/users.service';
+import { AdminService } from './admin.service';
+import {
+  AdminAuditQueryDto,
+  AdminCreateUserDto,
+  AdminDecisionDto,
+  AdminDonorsQueryDto,
+  AdminRecordDonationDto,
+  AdminRejectDto,
+  AdminRequestsQueryDto,
+  AdminUpdateContentDto,
+  AdminUpdateSettingDto,
+  AdminUpdateUserStatusDto,
+  AdminUpsertCampaignDto,
+  AdminUpsertFaqDto,
+} from './dto/admin.dto';
+
+@ApiTags('Administration')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Roles(RoleName.SUPER_ADMIN, RoleName.ADMIN)
+@Controller('admin')
+export class AdminController {
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly reportsService: ReportsService,
+    private readonly donationsService: DonationsService,
+    private readonly campaignsService: CampaignsService,
+    private readonly locationsService: LocationsService,
+    private readonly contentService: ContentService,
+    private readonly usersService: UsersService,
+    private readonly auditService: AuditService,
+  ) {}
+
+  @Get('dashboard')
+  @ApiOperation({ summary: 'Get admin dashboard operational summary' })
+  getDashboard() {
+    return this.reportsService.getAdminDashboardSummary();
+  }
+
+  // --- Donors Management ---
+  @Get('donors')
+  @ApiOperation({ summary: 'List all donors with admin filters' })
+  listDonors(@Query() query: AdminDonorsQueryDto) {
+    return this.adminService.listDonors(query);
+  }
+
+  @Get('donors/pending')
+  @ApiOperation({ summary: 'List donors awaiting verification approval' })
+  listPendingDonors(@Query() query: PaginationQueryDto) {
+    return this.adminService.listDonors({
+      ...query,
+      approvalStatus: DonorApprovalStatus.PENDING,
+    });
+  }
+
+  @Get('donors/:id')
+  @ApiOperation({ summary: 'Get full donor details, consents, and status history' })
+  getDonor(@Param('id', ParseUUIDPipe) id: string) {
+    return this.adminService.getDonorDetails(id);
+  }
+
+  @Post('donors/:id/approve')
+  @ApiOperation({ summary: 'Approve a pending or suspended donor' })
+  approveDonor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionDonorStatus({
+      donorId: id,
+      newStatus: DonorApprovalStatus.APPROVED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('donors/:id/reject')
+  @ApiOperation({ summary: 'Reject a donor application with reason' })
+  rejectDonor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminRejectDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionDonorStatus({
+      donorId: id,
+      newStatus: DonorApprovalStatus.REJECTED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('donors/:id/suspend')
+  @ApiOperation({ summary: 'Suspend an approved donor profile' })
+  suspendDonor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionDonorStatus({
+      donorId: id,
+      newStatus: DonorApprovalStatus.SUSPENDED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  // --- Blood Requests Management ---
+  @Get('blood-requests')
+  @ApiOperation({ summary: 'List all blood requests for admin review' })
+  listBloodRequests(@Query() query: AdminRequestsQueryDto) {
+    return this.adminService.listBloodRequests(query);
+  }
+
+  @Get('blood-requests/:id')
+  @ApiOperation({ summary: 'Get full blood request details and status history' })
+  getBloodRequest(@Param('id', ParseUUIDPipe) id: string) {
+    return this.adminService.getBloodRequestDetails(id);
+  }
+
+  @Post('blood-requests/:id/verify')
+  @ApiOperation({ summary: 'Mark a blood request as VERIFIED' })
+  verifyRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.VERIFIED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('blood-requests/:id/publish')
+  @ApiOperation({ summary: 'Verify and publish a blood request publicly' })
+  publishRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.PUBLISHED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('blood-requests/:id/fulfill')
+  @ApiOperation({ summary: 'Mark a blood request as FULFILLED' })
+  fulfillRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.FULFILLED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('blood-requests/:id/reject')
+  @ApiOperation({ summary: 'Reject a blood request with reason' })
+  rejectRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminRejectDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.REJECTED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('blood-requests/:id/cancel')
+  @ApiOperation({ summary: 'Cancel a blood request' })
+  cancelRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.CANCELLED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  @Post('blood-requests/:id/expire')
+  @ApiOperation({ summary: 'Mark a blood request as EXPIRED' })
+  expireRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.EXPIRED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+    });
+  }
+
+  // --- Donations ---
+  @Get('donations')
+  @ApiOperation({ summary: 'List recorded donations' })
+  listDonations(@Query() query: PaginationQueryDto) {
+    return this.donationsService.listDonations({
+      page: query.page ?? 1,
+      limit: query.limit ?? 15,
+    });
+  }
+
+  @Post('donations')
+  @ApiOperation({ summary: 'Record a verified blood donation transactionally' })
+  recordDonation(
+    @Body() dto: AdminRecordDonationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.donationsService.recordDonation(dto, user.userId);
+  }
+
+  // --- Campaigns ---
+  @Get('campaigns')
+  @ApiOperation({ summary: 'List all campaigns (including unpublished)' })
+  listCampaigns(@Query() query: PaginationQueryDto) {
+    return this.campaignsService.listAdminCampaigns(
+      query.page ?? 1,
+      query.limit ?? 20,
+    );
+  }
+
+  @Post('campaigns')
+  @ApiOperation({ summary: 'Create a blood donation campaign' })
+  createCampaign(
+    @Body() dto: AdminUpsertCampaignDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.campaignsService.createCampaign(dto, user.userId);
+  }
+
+  @Put('campaigns/:id')
+  @ApiOperation({ summary: 'Update a blood donation campaign' })
+  updateCampaign(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: Partial<AdminUpsertCampaignDto>,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.campaignsService.updateCampaign(id, dto, user.userId);
+  }
+
+  // --- Locations ---
+  @Get('locations')
+  @ApiOperation({ summary: 'Search and manage administrative locations' })
+  listLocations(
+    @Query('type') type?: LocationType,
+    @Query('parentId') parentId?: string,
+    @Query('search') search?: string,
+    @Query('page') page = '1',
+    @Query('limit') limit = '20',
+  ) {
+    return this.locationsService.adminList({
+      type,
+      parentId,
+      search,
+      page: Math.max(1, Number(page) || 1),
+      limit: Math.min(50, Math.max(1, Number(limit) || 20)),
+    });
+  }
+
+  @Post('locations')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Create a new administrative location (SUPER_ADMIN)' })
+  createLocation(
+    @Body() dto: CreateLocationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.locationsService.createLocation(dto, user.userId);
+  }
+
+  @Put('locations/:id')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Update an administrative location (SUPER_ADMIN)' })
+  updateLocation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateLocationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.locationsService.updateLocation(id, dto, user.userId);
+  }
+
+  // --- FAQs & Website Contents ---
+  @Get('faqs')
+  @ApiOperation({ summary: 'List all FAQs including drafts' })
+  listFaqs() {
+    return this.contentService.listFaqs(true);
+  }
+
+  @Post('faqs')
+  @ApiOperation({ summary: 'Create an FAQ entry' })
+  createFaq(
+    @Body() dto: AdminUpsertFaqDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentService.createFaq(dto, user.userId);
+  }
+
+  @Put('faqs/:id')
+  @ApiOperation({ summary: 'Update an FAQ entry' })
+  updateFaq(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: Partial<AdminUpsertFaqDto>,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentService.updateFaq(id, dto, user.userId);
+  }
+
+  @Delete('faqs/:id')
+  @ApiOperation({ summary: 'Delete an FAQ entry' })
+  deleteFaq(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentService.deleteFaq(id, user.userId);
+  }
+
+  @Get('contents')
+  @ApiOperation({ summary: 'List all CMS website content blocks' })
+  listContents() {
+    return this.contentService.listAllContents();
+  }
+
+  @Put('contents/:key')
+  @ApiOperation({ summary: 'Update a CMS website content block' })
+  upsertContent(
+    @Param('key') key: string,
+    @Body() dto: AdminUpdateContentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentService.upsertContent(
+      key,
+      {
+        ...dto,
+        metadataJson: dto.metadataJson as Prisma.InputJsonValue | undefined,
+      },
+      user.userId,
+    );
+  }
+
+  // --- Admin Users (SUPER_ADMIN only) ---
+  @Get('users')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'List admin accounts (SUPER_ADMIN only)' })
+  listAdminUsers(@Query() query: PaginationQueryDto) {
+    return this.usersService.listAdminUsers(query.page ?? 1, query.limit ?? 20);
+  }
+
+  @Post('users')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Create an admin user (SUPER_ADMIN only)' })
+  createAdminUser(
+    @Body() dto: AdminCreateUserDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.createAdminUser(dto, user.userId);
+  }
+
+  @Patch('users/:id/status')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Activate or deactivate an admin user (SUPER_ADMIN only)' })
+  updateAdminUserStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminUpdateUserStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.updateAdminStatus(id, dto.isActive, user.userId);
+  }
+
+  // --- Reports ---
+  @Get('reports/donors')
+  @ApiOperation({ summary: 'Get donor analytics report' })
+  getDonorReport() {
+    return this.reportsService.getDonorReport();
+  }
+
+  @Get('reports/requests')
+  @ApiOperation({ summary: 'Get blood request analytics report' })
+  getRequestReport() {
+    return this.reportsService.getRequestReport();
+  }
+
+  // --- System Settings ---
+  @Get('settings')
+  @ApiOperation({ summary: 'Get all system settings' })
+  getSettings() {
+    return this.reportsService.getSystemSettings(false);
+  }
+
+  @Put('settings/:key')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Update a system setting (SUPER_ADMIN only)' })
+  updateSetting(
+    @Param('key') key: string,
+    @Body() dto: AdminUpdateSettingDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.reportsService.updateSystemSetting(
+      key,
+      dto.valueJson as Prisma.InputJsonValue,
+      user.userId,
+    );
+  }
+
+  // --- Audit Logs ---
+  @Get('audit-logs')
+  @ApiOperation({ summary: 'Query immutable audit logs' })
+  getAuditLogs(@Query() query: AdminAuditQueryDto) {
+    return this.auditService.queryLogs({
+      page: query.page ?? 1,
+      limit: query.limit ?? 20,
+      action: query.action,
+      entityType: query.entityType,
+      actorUserId: query.actorUserId,
+    });
+  }
+}
