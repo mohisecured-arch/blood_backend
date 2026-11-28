@@ -67,7 +67,9 @@ export class ConfigurableNotificationProviders
     const apiToken = this.configService.get<string>('WHATSAPP_API_TOKEN', '');
 
     if (provider === 'click_to_chat') {
-      return { providerMessageId: `click-to-chat-only-${Date.now()}` };
+      throw new Error(
+        'Automated WhatsApp delivery is disabled (WHATSAPP_PROVIDER=click_to_chat)',
+      );
     }
 
     if (!apiUrl || !apiToken) {
@@ -152,8 +154,10 @@ export class ConfigurableNotificationProviders
     }
 
     this.logger.warn(
-      `Email queued without active SMTP_HOST/RESEND_API_KEY for notificationId=${payload.notificationId} to=${payload.to}`,
+      `Email not delivered: no SMTP_HOST or RESEND_API_KEY configured for notificationId=${payload.notificationId} to=${payload.to}`,
     );
-    return { providerMessageId: `email-logged-${Date.now()}` };
+    throw new Error(
+      'Email delivery failed: neither SMTP_HOST nor RESEND_API_KEY is configured',
+    );
   }
 }

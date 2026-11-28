@@ -40,8 +40,10 @@ export class NotificationsProcessor extends WorkerHost {
 
     try {
       let providerMessageId = `inapp-${notification.id}`;
+      let providerName = 'in_app';
 
       if (notification.channel === NotificationChannel.SMS) {
+        providerName = 'sms_gateway';
         if (!job.data.recipientPhone) {
           throw new Error('Missing recipient phone for SMS notification');
         }
@@ -52,6 +54,7 @@ export class NotificationsProcessor extends WorkerHost {
         });
         providerMessageId = res.providerMessageId;
       } else if (notification.channel === NotificationChannel.WHATSAPP) {
+        providerName = 'whatsapp_gateway';
         if (!job.data.recipientPhone) {
           throw new Error('Missing recipient phone for WhatsApp notification');
         }
@@ -62,6 +65,7 @@ export class NotificationsProcessor extends WorkerHost {
         });
         providerMessageId = res.providerMessageId;
       } else if (notification.channel === NotificationChannel.EMAIL) {
+        providerName = 'email_gateway';
         if (!job.data.recipientEmail) {
           throw new Error('Missing recipient email for Email notification');
         }
@@ -83,11 +87,31 @@ export class NotificationsProcessor extends WorkerHost {
           errorMessage: null,
         },
       });
+      await this.prisma.notificationDeliveryLog?.create({
+        data: {
+          notificationId: notification.id,
+          attemptNumber: (job.attemptsMade ?? 0) + 1,
+          channel: notification.channel,
+          providerName,
+          status: NotificationStatus.SENT,
+          providerMessageId,
+        },
+      });
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       await this.prisma.notification.update({
         where: { id: notification.id },
         data: {
+          status: NotificationStatus.FAILED,
+          errorMessage: errorMsg.slice(0, 480),
+        },
+      });
+      await this.prisma.notificationDeliveryLog?.create({
+        data: {
+          notificationId: notification.id,
+          attemptNumber: (job.attemptsMade ?? 0) + 1,
+          channel: notification.channel,
+          providerName: notification.channel.toLowerCase(),
           status: NotificationStatus.FAILED,
           errorMessage: errorMsg.slice(0, 480),
         },

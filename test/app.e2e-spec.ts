@@ -67,6 +67,8 @@ describe('Nurnagar Blood Bank API (Supertest)', () => {
       bloodRequest: {
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       campaign: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -178,6 +180,24 @@ describe('Nurnagar Blood Bank API (Supertest)', () => {
       .expect(200);
     expect(res.body.success).toBe(true);
     expect(typeof res.body.data.approvedDonors).toBe('number');
+  });
+
+  it('GET /api/v1/admin/tracking and /api/v1/donor/dashboard reject unauthenticated requests with 401', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/admin/tracking')
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/api/v1/admin/reports/operations')
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/api/v1/donor/dashboard')
+      .expect(401);
+  });
+
+  it('GET /api/v1/blood-requests/track/:trackingNumber returns 404 for unknown tracking number', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/blood-requests/track/NBB-2026-NONE01')
+      .expect(404);
   });
 
   it('prevents unknown properties via forbidNonWhitelisted ValidationPipe', async () => {

@@ -305,11 +305,25 @@ async function seedDemoShowcase(): Promise<void> {
 
     const sharePhonePublicly = i % 5 !== 0; // 80% phone consented
     const shareWhatsappPublicly = i % 4 !== 0; // 75% whatsapp consented
+    const malePhotos = [
+      '/images/donors/donor-m1.jpg',
+      '/images/donors/donor-m2.jpg',
+      '/images/donors/donor-m3.jpg',
+      '/images/donors/donor-m4.jpg',
+    ];
+    const femalePhotos = [
+      '/images/donors/donor-f1.jpg',
+      '/images/donors/donor-f2.jpg',
+    ];
+    const photoUrl = isFemale
+      ? femalePhotos[i % femalePhotos.length]
+      : malePhotos[i % malePhotos.length];
 
     const user = await prisma.appUser.create({
       data: {
         phoneE164,
         displayName,
+        photoUrl,
         preferredLocale: 'bn',
         isActive: true,
         userRoles: { create: { roleId: donorRole.id } },
@@ -321,6 +335,7 @@ async function seedDemoShowcase(): Promise<void> {
         userId: user.id,
         fullName,
         displayName,
+        photoUrl,
         phoneE164,
         whatsappE164: i % 3 === 0 ? null : phoneE164,
         bloodGroupId: bg.id,

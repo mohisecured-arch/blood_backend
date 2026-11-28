@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
+  StreamableFile,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { Observable } from 'rxjs';
@@ -29,6 +30,9 @@ export class ResponseInterceptor<T>
 
     return next.handle().pipe(
       map((payload: unknown) => {
+        if (payload instanceof StreamableFile) {
+          return payload as unknown as ApiResponseEnvelope<T>;
+        }
         if (
           payload &&
           typeof payload === 'object' &&

@@ -72,29 +72,33 @@ import { PrismaModule } from './prisma/prisma.module';
       },
     ]),
     ScheduleModule.forRoot(),
-    BullModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => {
-        const isMockTest =
-          config.get<string>('NODE_ENV') === 'test' &&
-          process.env.RUN_LIVE_DB_E2E !== 'true';
-        const prodWithoutRedis =
-          config.get<string>('NODE_ENV') === 'production' &&
-          !isRedisConfigured(config);
-        return {
-          connection: {
-            ...buildRedisConnectionOptions(config),
-            ...(isMockTest || prodWithoutRedis
-              ? {
-                  lazyConnect: true,
-                  enableOfflineQueue: false,
-                  retryStrategy: () => null,
-                }
-              : {}),
-          },
-        };
-      },
-    }),
+    ...(process.env.REDIS_URL?.trim() || process.env.REDIS_HOST?.trim()
+      ? [
+          BullModule.forRootAsync({
+            inject: [ConfigService],
+            useFactory: (config: ConfigService) => {
+              const isMockTest =
+                config.get<string>('NODE_ENV') === 'test' &&
+                process.env.RUN_LIVE_DB_E2E !== 'true';
+              const prodWithoutRedis =
+                config.get<string>('NODE_ENV') === 'production' &&
+                !isRedisConfigured(config);
+              return {
+                connection: {
+                  ...buildRedisConnectionOptions(config),
+                  ...(isMockTest || prodWithoutRedis
+                    ? {
+                        lazyConnect: true,
+                        enableOfflineQueue: false,
+                        retryStrategy: () => null,
+                      }
+                    : {}),
+                },
+              };
+            },
+          }),
+        ]
+      : []),
     PrismaModule,
     AuditModule,
     AuthModule,

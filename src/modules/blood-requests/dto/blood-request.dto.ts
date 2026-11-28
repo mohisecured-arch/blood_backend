@@ -133,3 +133,79 @@ export class UrgentBloodRequestsQueryDto extends PaginationQueryDto {
   @IsEnum(UrgencyLevel)
   urgencyLevel?: UrgencyLevel;
 }
+
+export class TrackingRequestOtpDto {
+  @ApiProperty({ example: '01712345678' })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(20)
+  phone!: string;
+}
+
+export class TrackingVerifyOtpDto {
+  @ApiProperty({ example: '01712345678' })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(20)
+  phone!: string;
+
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @MinLength(4)
+  @MaxLength(10)
+  code!: string;
+}
+
+export class ApplicantConfirmReceiptDto {
+  @ApiPropertyOptional({ description: 'Private tracking token issued on submission' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  token?: string;
+
+  @ApiPropertyOptional({ description: 'Signed OTP verification token' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  otpToken?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  recipientConsentForDonor?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  units?: number;
+}
+
+export class ApplicantCancelRequestDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  token?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  otpToken?: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+}

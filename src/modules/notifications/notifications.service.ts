@@ -29,8 +29,9 @@ export class NotificationsService {
 
   constructor(
     private readonly prisma: PrismaService,
+    @Optional()
     @InjectQueue(NOTIFICATION_QUEUE_NAME)
-    private readonly notificationQueue: Queue<NotificationJobData>,
+    private readonly notificationQueue?: Queue<NotificationJobData>,
     @Optional()
     private readonly providers?: ConfigurableNotificationProviders,
     @Optional()
@@ -83,13 +84,52 @@ export class NotificationsService {
             errorMessage: null,
           },
         });
+        await this.prisma.notificationDeliveryLog?.create({
+          data: {
+            notificationId: notification.id,
+            attemptNumber: 1,
+            channel: NotificationChannel.EMAIL,
+            providerName: 'smtp_or_resend',
+            status: NotificationStatus.SENT,
+            providerMessageId: res.providerMessageId,
+          },
+        });
+      };
+
+      const dispatchDirectSms = async () => {
+        if (!this.providers || !input.recipientPhone) return;
+        const loc = input.locale === 'en' ? 'en' : 'bn';
+        const res = await this.providers.sendSms({
+          notificationId: notification.id,
+          to: input.recipientPhone,
+          message: loc === 'en' ? rendered.messageEn : rendered.messageBn,
+        });
+        await this.prisma.notification.update({
+          where: { id: notification.id },
+          data: {
+            status: NotificationStatus.SENT,
+            providerMessageId: res.providerMessageId,
+            sentAt: new Date(),
+            errorMessage: null,
+          },
+        });
+        await this.prisma.notificationDeliveryLog?.create({
+          data: {
+            notificationId: notification.id,
+            attemptNumber: 1,
+            channel: NotificationChannel.SMS,
+            providerName: this.configService?.get<string>('OTP_PROVIDER', 'mock') ?? 'sms',
+            status: NotificationStatus.SENT,
+            providerMessageId: res.providerMessageId,
+          },
+        });
       };
 
       const redisReady = this.configService
         ? isRedisConfigured(this.configService)
         : Boolean(process.env.REDIS_URL?.trim() || process.env.REDIS_HOST?.trim());
 
-      if (!redisReady && input.channel === NotificationChannel.EMAIL) {
+      if ((!redisReady || !this.notificationQueue) && input.channel === NotificationChannel.EMAIL) {
         try {
           await dispatchDirectEmail();
         } catch (err) {
@@ -99,7 +139,60 @@ export class NotificationsService {
             where: { id: notification.id },
             data: { status: NotificationStatus.FAILED, errorMessage: msg.slice(0, 480) },
           });
+          await this.prisma.notificationDeliveryLog?.create({
+            data: {
+              notificationId: notification.id,
+              attemptNumber: 1,
+              channel: NotificationChannel.EMAIL,
+              providerName: 'smtp_or_resend',
+              status: NotificationStatus.FAILED,
+              errorMessage: msg.slice(0, 480),
+            },
+          });
         }
+        return notification;
+      }
+
+      if ((!redisReady || !this.notificationQueue) && input.channel === NotificationChannel.SMS) {
+        try {
+          await dispatchDirectSms();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`Direct SMS dispatch failed (${notification.id}): ${msg}`);
+          await this.prisma.notification.update({
+            where: { id: notification.id },
+            data: { status: NotificationStatus.FAILED, errorMessage: msg.slice(0, 480) },
+          });
+          await this.prisma.notificationDeliveryLog?.create({
+            data: {
+              notificationId: notification.id,
+              attemptNumber: 1,
+              channel: NotificationChannel.SMS,
+              providerName: this.configService?.get<string>('OTP_PROVIDER', 'mock') ?? 'sms',
+              status: NotificationStatus.FAILED,
+              errorMessage: msg.slice(0, 480),
+            },
+          });
+        }
+        return notification;
+      }
+
+      if (!this.notificationQueue) {
+        const msg = 'Redis queue unavailable for asynchronous notification channel';
+        await this.prisma.notification.update({
+          where: { id: notification.id },
+          data: { status: NotificationStatus.FAILED, errorMessage: msg },
+        });
+        await this.prisma.notificationDeliveryLog?.create({
+          data: {
+            notificationId: notification.id,
+            attemptNumber: 1,
+            channel: input.channel,
+            providerName: 'bullmq',
+            status: NotificationStatus.FAILED,
+            errorMessage: msg,
+          },
+        });
         return notification;
       }
 
@@ -132,6 +225,17 @@ export class NotificationsService {
           }
         }
       }
+    } else {
+      await this.prisma.notificationDeliveryLog?.create({
+        data: {
+          notificationId: notification.id,
+          attemptNumber: 1,
+          channel: NotificationChannel.IN_APP,
+          providerName: 'in_app_db',
+          status: NotificationStatus.SENT,
+          providerMessageId: `inapp-${notification.id}`,
+        },
+      });
     }
 
     return notification;

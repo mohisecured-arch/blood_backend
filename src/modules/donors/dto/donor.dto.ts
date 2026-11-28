@@ -1,17 +1,28 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { DonorAvailabilityStatus, Gender } from '@prisma/client';
+import {
+  BloodRequestTrackingStage,
+  DonorAvailabilityStatus,
+  Gender,
+} from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/utils/pagination.dto';
+import { VALID_WEEKDAYS } from '../../../common/utils/donor-availability.util';
 
 export class SearchDonorsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional()
@@ -54,6 +65,17 @@ export class SearchDonorsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   preferredUpazilaId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional target needed date (YYYY-MM-DD) to check donor schedule availability' })
+  @IsOptional()
+  @IsDateString()
+  neededDate?: string;
+
+  @ApiPropertyOptional({ description: 'Filter strictly to donors available on the target/today date' })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  onlyAvailableOnDate?: boolean;
 }
 
 export class RegisterDonorDto {
@@ -248,10 +270,83 @@ export class UpdateDonorAvailabilityDto {
   @IsEnum(DonorAvailabilityStatus)
   availabilityStatus!: DonorAvailabilityStatus;
 
+  @ApiPropertyOptional({ enum: ['ALWAYS', 'WEEKDAYS', 'DATES'] })
+  @IsOptional()
+  @IsIn(['ALWAYS', 'WEEKDAYS', 'DATES'])
+  availabilityMode?: 'ALWAYS' | 'WEEKDAYS' | 'DATES';
+
+  @ApiPropertyOptional({ type: [String], example: ['FRI', 'SAT'] })
+  @IsOptional()
+  @IsArray()
+  @IsIn([...VALID_WEEKDAYS], { each: true })
+  availableWeekdays?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['2026-12-01', '2026-12-05'] })
+  @IsOptional()
+  @IsArray()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { each: true })
+  availableDates?: string[];
+
+  @ApiPropertyOptional({ example: '2026-12-01' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  availableFromDate?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  availableToDate?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MaxLength(300)
+  availabilityNote?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
+}
+
+export class DonorAssignedRequestStageDto {
+  @ApiProperty({
+    enum: BloodRequestTrackingStage,
+    description:
+      'Donor-controlled stages: DONOR_ACCEPTED, DONOR_DECLINED, DONOR_ON_THE_WAY, DONOR_UNAVAILABLE',
+  })
+  @IsEnum(BloodRequestTrackingStage)
+  trackingStage!: BloodRequestTrackingStage;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  units?: number;
+}
+
+export class DonorAssignmentResponseDto {
+  @ApiProperty({
+    enum: ['ACCEPT', 'DECLINE', 'ON_THE_WAY', 'UNAVAILABLE'],
+  })
+  @IsIn(['ACCEPT', 'DECLINE', 'ON_THE_WAY', 'UNAVAILABLE'])
+  action!: 'ACCEPT' | 'DECLINE' | 'ON_THE_WAY' | 'UNAVAILABLE';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
   reason?: string;
 }
 

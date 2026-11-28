@@ -50,6 +50,34 @@ enum BloodRequestStatus {
   REJECTED
 }
 
+enum BloodRequestTrackingStage {
+  APPLICATION_SUBMITTED
+  APPROVED_BY_ADMIN
+  DONOR_ASSIGNED
+  DONOR_NOTIFIED
+  DONOR_ACCEPTED
+  DONOR_ON_THE_WAY
+  BLOOD_RECEIVED
+  APPLICATION_REJECTED
+  DONOR_DECLINED
+  DONOR_UNAVAILABLE
+  DONOR_REASSIGNED
+  APPLICATION_CANCELLED
+  APPLICATION_EXPIRED
+}
+
+enum DonorAssignmentStatus {
+  ASSIGNED
+  NOTIFIED
+  ACCEPTED
+  DECLINED
+  UNAVAILABLE
+  ON_THE_WAY
+  REASSIGNED
+  COMPLETED
+  CANCELLED
+}
+
 enum UrgencyLevel {
   CRITICAL
   URGENT
@@ -60,6 +88,7 @@ enum OtpPurpose {
   DONOR_LOGIN
   ACCOUNT_RECOVERY
   PHONE_VERIFICATION
+  REQUEST_TRACKING
 }
 
 enum NotificationChannel {
@@ -166,9 +195,14 @@ model AppUser {
   createdCampaigns        Campaign[]                 @relation("CampaignCreatedBy")
   updatedContents         WebsiteContent[]           @relation("ContentUpdatedBy")
   updatedSettings         SystemSetting[]            @relation("SettingUpdatedBy")
-  refreshTokens           RefreshToken[]
-  notifications           Notification[]             @relation("NotificationUser")
-  auditLogs               AuditLog[]                 @relation("AuditActor")
+  refreshTokens             RefreshToken[]
+  notifications             Notification[]               @relation("NotificationUser")
+  auditLogs                 AuditLog[]                   @relation("AuditActor")
+  assignedDonorJobs         DonorAssignment[]            @relation("AssignmentAssignedBy")
+  assignmentStatusChanges   DonorAssignmentStatusHistory[] @relation("AssignmentStatusActor")
+  trackingChanges           BloodRequestTracking[]       @relation("TrackingLastChangedBy")
+  confirmedDonations        DonationConfirmation[]       @relation("DonationConfirmedBy")
+  reportExportJobs          ReportExportJob[]            @relation("ReportRequestedBy")
 
   @@index([phoneE164])
   @@index([email])
@@ -264,6 +298,12 @@ model Donor {
   lastDonationDate   DateTime?               @map("last_donation_date") @db.Date
   approvalStatus     DonorApprovalStatus     @default(PENDING) @map("approval_status")
   availabilityStatus DonorAvailabilityStatus @default(AVAILABLE) @map("availability_status")
+  availabilityMode   String                  @default("ALWAYS") @map("availability_mode") @db.VarChar(20)
+  availableWeekdays  String[]                @default([]) @map("available_weekdays")
+  availableDates     String[]                @default([]) @map("available_dates")
+  availableFromDate  DateTime?               @map("available_from_date") @db.Date
+  availableToDate    DateTime?               @map("available_to_date") @db.Date
+  availabilityNote   String?                 @map("availability_note") @db.VarChar(300)
   totalDonationsCount Int                    @default(0) @map("total_donations_count")
   reviewedById       String?                 @map("reviewed_by_id") @db.Uuid
   reviewedAt         DateTime?               @map("reviewed_at") @db.Timestamptz(6)
@@ -282,11 +322,12 @@ model Donor {
   upazila    Location   @relation("DonorUpazila", fields: [upazilaId], references: [id], onDelete: Restrict)
   union      Location?  @relation("DonorUnion", fields: [unionId], references: [id], onDelete: SetNull)
 
-  consents      DonorConsent[]
-  statusHistory DonorStatusHistory[]
-  donations     Donation[]
-  notifications Notification[]       @relation("NotificationDonor")
-  assignedRequests BloodRequest[]    @relation("RequestAssignedDonor")
+  consents         DonorConsent[]
+  statusHistory    DonorStatusHistory[]
+  donations        Donation[]
+  notifications    Notification[]       @relation("NotificationDonor")
+  assignedRequests BloodRequest[]       @relation("RequestAssignedDonor")
+  assignments      DonorAssignment[]
 
   @@index([approvalStatus, availabilityStatus, bloodGroupId, districtId, upazilaId])
   @@index([approvalStatus, isDeleted, createdAt])
@@ -355,9 +396,16 @@ model BloodRequest {
   description           String?            @db.VarChar(1000)
   publicationConsent    Boolean            @default(false) @map("publication_consent")
   contactSharingConsent Boolean            @default(false) @map("contact_sharing_consent")
-  status                BloodRequestStatus @default(PENDING)
-  assignedDonorId       String?            @map("assigned_donor_id") @db.Uuid
-  verifiedById          String?            @map("verified_by_id") @db.Uuid
+  status                BloodRequestStatus        @default(PENDING)
+  trackingStage         BloodRequestTrackingStage @default(APPLICATION_SUBMITTED) @map("tracking_stage")
+  assignedDonorId       String?                   @map("assigned_donor_id") @db.Uuid
+  donorAssignedAt       DateTime?                 @map("donor_assigned_at") @db.Timestamptz(6)
+  donorNotifiedAt       DateTime?                 @map("donor_notified_at") @db.Timestamptz(6)
+  donorAcceptedAt       DateTime?                 @map("donor_accepted_at") @db.Timestamptz(6)
+  donorOnTheWayAt       DateTime?                 @map("donor_on_the_way_at") @db.Timestamptz(6)
+  bloodReceivedAt       DateTime?                 @map("blood_received_at") @db.Timestamptz(6)
+  donorResponseNote     String?                   @map("donor_response_note") @db.VarChar(500)
+  verifiedById          String?                   @map("verified_by_id") @db.Uuid
   verifiedAt            DateTime?          @map("verified_at") @db.Timestamptz(6)
   publishedAt           DateTime?          @map("published_at") @db.Timestamptz(6)
   fulfilledAt           DateTime?          @map("fulfilled_at") @db.Timestamptz(6)
@@ -374,8 +422,11 @@ model BloodRequest {
   assignedDonor Donor?     @relation("RequestAssignedDonor", fields: [assignedDonorId], references: [id], onDelete: SetNull)
   verifiedBy    AppUser?   @relation("RequestVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
 
+  tracking      BloodRequestTracking?
   statusHistory BloodRequestStatusHistory[]
+  assignments   DonorAssignment[]
   donations     Donation[]
+  confirmations DonationConfirmation[]
 
   @@index([status, expiresAt, urgencyLevel, requiredAt])
   @@index([bloodGroupId, districtId, upazilaId])
@@ -385,14 +436,45 @@ model BloodRequest {
   @@map("blood_requests")
 }
 
+model BloodRequestTracking {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  bloodRequestId      String                    @unique @map("blood_request_id") @db.Uuid
+  trackingNumber      String                    @unique @map("tracking_number") @db.VarChar(32)
+  trackingTokenHash   String                    @unique @map("tracking_token_hash") @db.VarChar(128)
+  trackingUrl         String                    @map("tracking_url") @db.VarChar(500)
+  currentStage        BloodRequestTrackingStage @default(APPLICATION_SUBMITTED) @map("current_stage")
+  submittedAt         DateTime                  @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  approvedAt          DateTime?                 @map("approved_at") @db.Timestamptz(6)
+  donorAssignedAt     DateTime?                 @map("donor_assigned_at") @db.Timestamptz(6)
+  donorNotifiedAt     DateTime?                 @map("donor_notified_at") @db.Timestamptz(6)
+  donorAcceptedAt     DateTime?                 @map("donor_accepted_at") @db.Timestamptz(6)
+  donorOnTheWayAt     DateTime?                 @map("donor_on_the_way_at") @db.Timestamptz(6)
+  bloodReceivedAt     DateTime?                 @map("blood_received_at") @db.Timestamptz(6)
+  lastChangedByType   String?                   @map("last_changed_by_type") @db.VarChar(30)
+  lastChangedByUserId String?                   @map("last_changed_by_user_id") @db.Uuid
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bloodRequest      BloodRequest @relation(fields: [bloodRequestId], references: [id], onDelete: Cascade)
+  lastChangedByUser AppUser?     @relation("TrackingLastChangedBy", fields: [lastChangedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([trackingNumber])
+  @@index([currentStage, updatedAt])
+  @@map("blood_request_trackings")
+}
+
 model BloodRequestStatusHistory {
-  id             String              @id @default(uuid()) @db.Uuid
-  bloodRequestId String              @map("blood_request_id") @db.Uuid
-  actorUserId    String?             @map("actor_user_id") @db.Uuid
-  previousStatus BloodRequestStatus? @map("previous_status")
-  newStatus      BloodRequestStatus  @map("new_status")
-  reason         String?             @db.VarChar(500)
-  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String                     @id @default(uuid()) @db.Uuid
+  bloodRequestId String                     @map("blood_request_id") @db.Uuid
+  actorUserId    String?                    @map("actor_user_id") @db.Uuid
+  changedByType  String?                    @default("SYSTEM") @map("changed_by_type") @db.VarChar(30)
+  changedByLabel String?                    @map("changed_by_label") @db.VarChar(150)
+  previousStatus BloodRequestStatus?        @map("previous_status")
+  newStatus      BloodRequestStatus         @map("new_status")
+  previousStage  BloodRequestTrackingStage? @map("previous_stage")
+  newStage       BloodRequestTrackingStage? @map("new_stage")
+  reason         String?                    @db.VarChar(500)
+  createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
 
   bloodRequest BloodRequest @relation(fields: [bloodRequestId], references: [id], onDelete: Cascade)
   actorUser    AppUser?     @relation("RequestStatusActor", fields: [actorUserId], references: [id], onDelete: SetNull)
@@ -401,31 +483,102 @@ model BloodRequestStatusHistory {
   @@map("blood_request_status_history")
 }
 
+model DonorAssignment {
+  id             String                @id @default(uuid()) @db.Uuid
+  bloodRequestId String                @map("blood_request_id") @db.Uuid
+  donorId        String                @map("donor_id") @db.Uuid
+  assignedById   String?               @map("assigned_by_id") @db.Uuid
+  status         DonorAssignmentStatus @default(ASSIGNED)
+  isActive       Boolean               @default(true) @map("is_active")
+  assignedAt     DateTime              @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  notifiedAt     DateTime?             @map("notified_at") @db.Timestamptz(6)
+  respondedAt    DateTime?             @map("responded_at") @db.Timestamptz(6)
+  onTheWayAt     DateTime?             @map("on_the_way_at") @db.Timestamptz(6)
+  completedAt    DateTime?             @map("completed_at") @db.Timestamptz(6)
+  declineReason  String?               @map("decline_reason") @db.VarChar(500)
+  notes          String?               @db.VarChar(500)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bloodRequest  BloodRequest                   @relation(fields: [bloodRequestId], references: [id], onDelete: Cascade)
+  donor         Donor                          @relation(fields: [donorId], references: [id], onDelete: Restrict)
+  assignedBy    AppUser?                       @relation("AssignmentAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  statusHistory DonorAssignmentStatusHistory[]
+  donation      Donation?
+
+  @@index([bloodRequestId, isActive, status])
+  @@index([donorId, status, createdAt])
+  @@map("donor_assignments")
+}
+
+model DonorAssignmentStatusHistory {
+  id             String                 @id @default(uuid()) @db.Uuid
+  assignmentId   String                 @map("assignment_id") @db.Uuid
+  actorUserId    String?                @map("actor_user_id") @db.Uuid
+  changedByType  String                 @default("SYSTEM") @map("changed_by_type") @db.VarChar(30)
+  previousStatus DonorAssignmentStatus? @map("previous_status")
+  newStatus      DonorAssignmentStatus  @map("new_status")
+  reason         String?                @db.VarChar(500)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  assignment DonorAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  actorUser  AppUser?        @relation("AssignmentStatusActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([assignmentId, createdAt])
+  @@map("donor_assignment_status_history")
+}
+
 model Donation {
-  id                String   @id @default(uuid()) @db.Uuid
-  donorId           String   @map("donor_id") @db.Uuid
-  bloodRequestId    String?  @map("blood_request_id") @db.Uuid
-  bloodGroupId      String   @map("blood_group_id") @db.Uuid
-  locationUpazilaId String?  @map("location_upazila_id") @db.Uuid
-  hospitalName      String?  @map("hospital_name") @db.VarChar(200)
-  donationDate      DateTime @map("donation_date") @db.Timestamptz(6)
-  units             Int      @default(1)
-  notes             String?  @db.VarChar(500)
-  recordedById      String?  @map("recorded_by_id") @db.Uuid
-  verified          Boolean  @default(true)
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                      String   @id @default(uuid()) @db.Uuid
+  donorId                 String   @map("donor_id") @db.Uuid
+  bloodRequestId          String?  @map("blood_request_id") @db.Uuid
+  assignmentId            String?  @unique @map("assignment_id") @db.Uuid
+  bloodGroupId            String   @map("blood_group_id") @db.Uuid
+  locationUpazilaId       String?  @map("location_upazila_id") @db.Uuid
+  hospitalName            String?  @map("hospital_name") @db.VarChar(200)
+  donationDate            DateTime @map("donation_date") @db.Timestamptz(6)
+  units                   Int      @default(1)
+  notes                   String?  @db.VarChar(500)
+  recordedById            String?  @map("recorded_by_id") @db.Uuid
+  verified                Boolean  @default(true)
+  recipientConsentGranted Boolean  @default(false) @map("recipient_consent_granted")
+  correctionReason        String?  @map("correction_reason") @db.VarChar(500)
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  donor           Donor         @relation(fields: [donorId], references: [id], onDelete: Restrict)
-  bloodRequest    BloodRequest? @relation(fields: [bloodRequestId], references: [id], onDelete: SetNull)
-  bloodGroup      BloodGroup    @relation(fields: [bloodGroupId], references: [id], onDelete: Restrict)
-  locationUpazila Location?     @relation("DonationUpazila", fields: [locationUpazilaId], references: [id], onDelete: SetNull)
-  recordedBy      AppUser?      @relation("DonationRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  donor           Donor                 @relation(fields: [donorId], references: [id], onDelete: Restrict)
+  bloodRequest    BloodRequest?         @relation(fields: [bloodRequestId], references: [id], onDelete: SetNull)
+  assignment      DonorAssignment?      @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  bloodGroup      BloodGroup            @relation(fields: [bloodGroupId], references: [id], onDelete: Restrict)
+  locationUpazila Location?             @relation("DonationUpazila", fields: [locationUpazilaId], references: [id], onDelete: SetNull)
+  recordedBy      AppUser?              @relation("DonationRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  confirmation    DonationConfirmation?
 
+  @@unique([bloodRequestId, donorId])
   @@index([donorId, donationDate])
   @@index([bloodRequestId])
   @@index([donationDate])
   @@map("donations")
+}
+
+model DonationConfirmation {
+  id                      String   @id @default(uuid()) @db.Uuid
+  donationId              String   @unique @map("donation_id") @db.Uuid
+  bloodRequestId          String   @map("blood_request_id") @db.Uuid
+  assignmentId            String?  @map("assignment_id") @db.Uuid
+  confirmedByRole         String   @map("confirmed_by_role") @db.VarChar(30)
+  confirmedByUserId       String?  @map("confirmed_by_user_id") @db.Uuid
+  confirmationMethod      String   @map("confirmation_method") @db.VarChar(40)
+  recipientConsentGranted Boolean  @default(false) @map("recipient_consent_granted")
+  notes                   String?  @db.VarChar(500)
+  confirmedAt             DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+
+  donation        Donation     @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  bloodRequest    BloodRequest @relation(fields: [bloodRequestId], references: [id], onDelete: Cascade)
+  confirmedByUser AppUser?     @relation("DonationConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([bloodRequestId, confirmedAt])
+  @@map("donation_confirmations")
 }
 
 model Campaign {
@@ -513,10 +666,49 @@ model Notification {
 
   recipientUser  AppUser? @relation("NotificationUser", fields: [recipientUserId], references: [id], onDelete: Cascade)
   recipientDonor Donor?   @relation("NotificationDonor", fields: [recipientDonorId], references: [id], onDelete: Cascade)
+  deliveryLogs   NotificationDeliveryLog[]
 
   @@index([recipientUserId, createdAt])
   @@index([recipientDonorId, status, createdAt])
   @@map("notifications")
+}
+
+model NotificationDeliveryLog {
+  id                   String              @id @default(uuid()) @db.Uuid
+  notificationId       String              @map("notification_id") @db.Uuid
+  attemptNumber        Int                 @default(1) @map("attempt_number")
+  channel              NotificationChannel
+  providerName         String              @map("provider_name") @db.VarChar(80)
+  status               NotificationStatus
+  providerMessageId    String?             @map("provider_message_id") @db.VarChar(160)
+  errorMessage         String?             @map("error_message") @db.VarChar(500)
+  responseMetadataJson Json?               @map("response_metadata_json") @db.JsonB
+  attemptedAt          DateTime            @default(now()) @map("attempted_at") @db.Timestamptz(6)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId, attemptedAt])
+  @@index([status, attemptedAt])
+  @@map("notification_delivery_logs")
+}
+
+model ReportExportJob {
+  id                String    @id @default(uuid()) @db.Uuid
+  reportType        String    @map("report_type") @db.VarChar(60)
+  format            String    @db.VarChar(20)
+  filtersJson       Json?     @map("filters_json") @db.JsonB
+  rowCount          Int       @default(0) @map("row_count")
+  requestedByUserId String?   @map("requested_by_user_id") @db.Uuid
+  status            String    @default("COMPLETED") @db.VarChar(30)
+  fileName          String    @map("file_name") @db.VarChar(200)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  requestedByUser AppUser? @relation("ReportRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([requestedByUserId, createdAt])
+  @@index([reportType, createdAt])
+  @@map("report_export_jobs")
 }
 
 model AuditLog {

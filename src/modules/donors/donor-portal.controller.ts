@@ -25,6 +25,8 @@ import { PaginationQueryDto } from '../../common/utils/pagination.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DonorsService } from './donors.service';
 import {
+  DonorAssignedRequestStageDto,
+  DonorAssignmentResponseDto,
   UpdateDonorAvailabilityDto,
   UpdateDonorConsentDto,
   UpdateDonorProfileDto,
@@ -46,6 +48,13 @@ export class DonorPortalController {
       throw new ForbiddenException('No active donor profile associated with this account');
     }
     return user.donorId;
+  }
+
+  @Get('dashboard')
+  @ApiOperation({ summary: 'Get authenticated donor dashboard KPIs and summaries' })
+  getDashboard(@CurrentUser() user: AuthenticatedUser) {
+    this.assertDonorId(user);
+    return this.donorsService.getOwnDashboard(user.userId);
   }
 
   @Get('profile')
@@ -76,7 +85,7 @@ export class DonorPortalController {
   }
 
   @Get('donation-history')
-  @ApiOperation({ summary: 'Get authenticated donor donation history' })
+  @ApiOperation({ summary: 'Get officially confirmed donor donation history' })
   getDonationHistory(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: PaginationQueryDto,
@@ -87,6 +96,68 @@ export class DonorPortalController {
       query.page ?? 1,
       query.limit ?? 12,
     );
+  }
+
+  @Get('receivers')
+  @ApiOperation({
+    summary:
+      'Get privacy-protected list of officially confirmed recipients who received blood from this donor',
+  })
+  getReceivers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: PaginationQueryDto,
+  ) {
+    this.assertDonorId(user);
+    return this.donorsService.getOwnReceivers(
+      user.userId,
+      query.page ?? 1,
+      query.limit ?? 20,
+    );
+  }
+
+  @Get('assigned-requests')
+  @ApiOperation({ summary: 'List blood requests assigned to the authenticated donor' })
+  getAssignedRequests(@CurrentUser() user: AuthenticatedUser) {
+    this.assertDonorId(user);
+    return this.donorsService.getOwnAssignedRequests(user.userId);
+  }
+
+  @Get('assigned-requests/:id')
+  @ApiOperation({ summary: 'Get a single assigned blood request or assignment detail' })
+  getAssignedRequestById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    this.assertDonorId(user);
+    return this.donorsService.getOwnAssignedRequestById(user.userId, id);
+  }
+
+  @Patch('assigned-requests/:id/respond')
+  @ApiOperation({
+    summary:
+      'Respond to an assignment (ACCEPT, DECLINE, ON_THE_WAY, UNAVAILABLE). Donors cannot confirm BLOOD_RECEIVED.',
+  })
+  respondToAssignment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DonorAssignmentResponseDto,
+  ) {
+    this.assertDonorId(user);
+    return this.donorsService.respondToAssignment(user.userId, id, dto);
+  }
+
+  @Patch('assigned-requests/:id/stage')
+  @ApiOperation({
+    summary:
+      'Update tracking stage of an assigned blood request (DONOR_ACCEPTED, DONOR_DECLINED, DONOR_ON_THE_WAY, DONOR_UNAVAILABLE)',
+  })
+  updateAssignedRequestStage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DonorAssignedRequestStageDto,
+  ) {
+    this.assertDonorId(user);
+    return this.donorsService.updateAssignedRequestStage(user.userId, id, dto);
   }
 
   @Get('notifications')

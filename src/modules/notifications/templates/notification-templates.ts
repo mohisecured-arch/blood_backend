@@ -59,6 +59,55 @@ export function renderNotificationTemplate(
         messageBn: `নুরনগর ব্লাড ব্যাংকে একটি নতুন রক্তের আবেদন জমা হয়েছে।\n\nআবেদন নম্বর: ${vars.requestNumber ?? ''}\nরোগীর নাম: ${vars.patientName ?? ''}\nরক্তের গ্রুপ: ${vars.bloodGroup ?? ''} (${vars.unitsNeeded ?? 1} ব্যাগ)\nহাসপাতাল: ${vars.hospital ?? ''}\nএলাকা: ${vars.location ?? ''}\nযোগাযোগকারী: ${vars.contactPersonName ?? ''}\nযোগাযোগ নম্বর: ${vars.contactPhone ?? ''}\n\nঅনুগ্রহ করে অ্যাডমিন পোর্টাল থেকে আবেদনটি যাচাই ও রক্তদাতা নির্বাচন করুন।`,
         messageEn: `A new blood request has been submitted.\n\nRequest #: ${vars.requestNumber ?? ''}\nPatient: ${vars.patientName ?? ''}\nBlood Group: ${vars.bloodGroup ?? ''} (${vars.unitsNeeded ?? 1} unit/s)\nHospital: ${vars.hospital ?? ''}\nLocation: ${vars.location ?? ''}\nContact Person: ${vars.contactPersonName ?? ''}\nContact Phone: ${vars.contactPhone ?? ''}\n\nPlease review and assign a matching donor in the Admin Portal.`,
       };
+    case 'DONOR_ASSIGNED_TO_REQUEST':
+      return {
+        titleBn: `রক্তদানের জন্য আপনাকে নির্বাচন করা হয়েছে (${vars.bloodGroup ?? ''})`,
+        titleEn: `You have been assigned to a blood request (${vars.bloodGroup ?? ''})`,
+        messageBn: `প্রিয় ${vars.donorName ?? 'রক্তদাতা'}, ${vars.requestNumber ?? ''} নং আবেদনের (${vars.bloodGroup ?? ''}, ${vars.unitsNeeded ?? 1} ব্যাগ) জন্য ${vars.hospital ?? ''} (${vars.location ?? ''}) রোগীর পাশে দাঁড়াতে আপনাকে নির্বাচন করা হয়েছে। অনুগ্রহ করে ডোনার পোর্টাল থেকে আবেদনটি গ্রহণ (Accept) করুন।`,
+        messageEn: `Dear ${vars.donorName ?? 'Donor'}, you have been assigned to request ${vars.requestNumber ?? ''} (${vars.bloodGroup ?? ''}, ${vars.unitsNeeded ?? 1} unit/s) at ${vars.hospital ?? ''} (${vars.location ?? ''}). Please accept or update your status in the Donor Portal.`,
+      };
+    case 'ADMIN_DONOR_STAGE_UPDATE':
+      return {
+        titleBn: `রক্তের আবেদন ${vars.requestNumber ?? ''} অগ্রগতি: ${vars.stageLabelBn ?? vars.stage ?? ''}`,
+        titleEn: `Request ${vars.requestNumber ?? ''} Update: ${vars.stageLabelEn ?? vars.stage ?? ''}`,
+        messageBn: `রক্তদাতা ${vars.donorName ?? ''} (${vars.donorPhone ?? ''}) ${vars.requestNumber ?? ''} নং আবেদনের অবস্থা হালনাগাদ করেছেন: ${vars.stageLabelBn ?? vars.stage ?? ''}। ${vars.note ? `নোট: ${vars.note}` : ''}`,
+        messageEn: `Donor ${vars.donorName ?? ''} (${vars.donorPhone ?? ''}) updated request ${vars.requestNumber ?? ''} to stage: ${vars.stageLabelEn ?? vars.stage ?? ''}. ${vars.note ? `Note: ${vars.note}` : ''}`,
+      };
+    case 'APPLICANT_REQUEST_SUBMITTED':
+      return {
+        titleBn: `রক্তের আবেদন গৃহীত হয়েছে (${vars.trackingNumber ?? ''})`,
+        titleEn: `Blood request submitted (${vars.trackingNumber ?? ''})`,
+        messageBn: `আপনার রক্তের আবেদন (${vars.bloodGroup ?? ''}, ${vars.hospital ?? ''}) সফলভাবে জমা হয়েছে। ট্র্যাকিং নম্বর: ${vars.trackingNumber ?? ''}। ট্র্যাকিং লিংক: ${vars.trackingUrl ?? ''}`,
+        messageEn: `Your blood request (${vars.bloodGroup ?? ''}, ${vars.hospital ?? ''}) has been submitted. Tracking #: ${vars.trackingNumber ?? ''}. Track here: ${vars.trackingUrl ?? ''}`,
+      };
+    case 'APPLICANT_REQUEST_APPROVED':
+      return {
+        titleBn: `রক্তের আবেদন অনুমোদিত হয়েছে (${vars.trackingNumber ?? ''})`,
+        titleEn: `Blood request approved (${vars.trackingNumber ?? ''})`,
+        messageBn: `আপনার ${vars.trackingNumber ?? ''} নং রক্তের আবেদনটি অ্যাডমিন কর্তৃক যাচাই ও অনুমোদিত হয়েছে। উপযুক্ত রক্তদাতা খোঁজা হচ্ছে।`,
+        messageEn: `Your blood request ${vars.trackingNumber ?? ''} has been verified and approved by admin. Suitable donors are being coordinated.`,
+      };
+    case 'APPLICANT_REQUEST_REJECTED':
+      return {
+        titleBn: `রক্তের আবেদন বাতিল/প্রত্যাখ্যাত (${vars.trackingNumber ?? ''})`,
+        titleEn: `Blood request update (${vars.trackingNumber ?? ''})`,
+        messageBn: `আপনার ${vars.trackingNumber ?? ''} নং আবেদনটি অনুমোদিত হয়নি। কারণ: ${vars.reason ?? 'তথ্য যাচাইয়ে অসামঞ্জস্য'}।`,
+        messageEn: `Your blood request ${vars.trackingNumber ?? ''} could not be approved. Reason: ${vars.reason ?? 'Verification issue'}.`,
+      };
+    case 'APPLICANT_DONOR_ASSIGNED':
+      return {
+        titleBn: `রক্তদাতা নির্ধারিত হয়েছে (${vars.trackingNumber ?? ''})`,
+        titleEn: `Donor assigned (${vars.trackingNumber ?? ''})`,
+        messageBn: `আপনার ${vars.trackingNumber ?? ''} নং আবেদনের জন্য একজন যাচাইকৃত রক্তদাতা নির্ধারণ ও অবহিত করা হয়েছে। ট্র্যাকিং লিংক: ${vars.trackingUrl ?? ''}`,
+        messageEn: `A verified donor has been assigned and notified for your request ${vars.trackingNumber ?? ''}. Track: ${vars.trackingUrl ?? ''}`,
+      };
+    case 'APPLICANT_BLOOD_RECEIVED':
+      return {
+        titleBn: `রক্ত গ্রহণ সম্পন্ন হয়েছে (${vars.trackingNumber ?? ''})`,
+        titleEn: `Blood receipt confirmed (${vars.trackingNumber ?? ''})`,
+        messageBn: `${vars.trackingNumber ?? ''} নং আবেদনের রক্ত গ্রহণ সফলভাবে সম্পন্ন হয়েছে। রোগীর দ্রুত সুস্থতা কামনা করি।`,
+        messageEn: `Blood receipt for request ${vars.trackingNumber ?? ''} has been confirmed. Wishing the patient a speedy recovery.`,
+      };
     default:
       return {
         titleBn: 'নুরনগর ব্লাড ব্যাংক বিজ্ঞপ্তি',

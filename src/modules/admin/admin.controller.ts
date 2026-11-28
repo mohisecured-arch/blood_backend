@@ -9,8 +9,10 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   BloodRequestStatus,
@@ -39,17 +41,26 @@ import { ReportsService } from '../reports/reports.service';
 import { UsersService } from '../users/users.service';
 import { AdminService } from './admin.service';
 import {
+  AdminAssignDonorDto,
+  AdminAssignDonorsDto,
+  AdminAssignmentsQueryDto,
   AdminAuditQueryDto,
+  AdminConfirmBloodReceiptDto,
+  AdminCorrectDonationDto,
   AdminCreateUserDto,
   AdminDecisionDto,
   AdminDonorsQueryDto,
   AdminRecordDonationDto,
   AdminRejectDto,
+  AdminReportQueryDto,
   AdminRequestsQueryDto,
+  AdminTrackingQueryDto,
+  AdminUpdateAssignmentDto,
   AdminUpdateContentDto,
   AdminUpdateDonorDto,
   AdminUpdateSelfProfileDto,
   AdminUpdateSettingDto,
+  AdminUpdateTrackingStageDto,
   AdminUpdateUserDto,
   AdminUpdateUserStatusDto,
   AdminUpsertCampaignDto,
@@ -76,7 +87,7 @@ export class AdminController {
   @Get('dashboard')
   @ApiOperation({ summary: 'Get admin dashboard operational summary' })
   getDashboard() {
-    return this.reportsService.getAdminDashboardSummary();
+    return this.reportsService.getAdminDashboard();
   }
 
   // --- Donors Management ---
@@ -164,6 +175,25 @@ export class AdminController {
     });
   }
 
+  // --- Tracking & Assignments Overview ---
+  @Get('tracking')
+  @ApiOperation({ summary: 'List all blood requests with tracking KPIs and timeline summaries' })
+  listTrackingOverview(@Query() query: AdminTrackingQueryDto) {
+    return this.adminService.listTrackingOverview(query);
+  }
+
+  @Get('tracking/:id')
+  @ApiOperation({ summary: 'Get detailed tracking timeline, donor assignments, and confirmations' })
+  getTrackingDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.adminService.getBloodRequestDetails(id);
+  }
+
+  @Get('donor-assignments')
+  @ApiOperation({ summary: 'List all donor assignments and responses across requests' })
+  listDonorAssignments(@Query() query: AdminAssignmentsQueryDto) {
+    return this.adminService.listDonorAssignments(query);
+  }
+
   // --- Blood Requests Management ---
   @Get('blood-requests')
   @ApiOperation({ summary: 'List all blood requests for admin review' })
@@ -178,16 +208,112 @@ export class AdminController {
   }
 
   @Get('blood-requests/:id/matching-donors')
-  @ApiOperation({ summary: 'List approved donors filtered by the request blood group' })
+  @ApiOperation({ summary: 'List approved donors filtered by blood group and sorted by nearest area' })
   getMatchingDonors(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('search') search?: string,
     @Query('onlyAvailable') onlyAvailable?: string,
+    @Query('areaScope') areaScope?: string,
   ) {
     return this.adminService.getMatchingDonorsForRequest(id, {
       search,
       onlyAvailable: onlyAvailable === 'true',
+      areaScope,
     });
+  }
+
+  @Post('blood-requests/:id/assign-donor')
+  @ApiOperation({ summary: 'Assign a matching donor to a blood request and notify the donor' })
+  assignDonor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminAssignDonorDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.assignDonorToRequest(
+      id,
+      dto,
+      user.userId,
+      user.roles[0],
+    );
+  }
+
+  @Post('blood-requests/:id/assignments')
+  @ApiOperation({ summary: 'Assign one or more matching donors to a blood request' })
+  assignMultipleDonors(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminAssignDonorsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.assignDonorsToRequest(
+      id,
+      dto,
+      user.userId,
+      user.roles[0],
+    );
+  }
+
+  @Patch('blood-requests/:id/assignments/:assignmentId')
+  @ApiOperation({ summary: 'Replace, remove, or mark an assigned donor unavailable' })
+  updateAssignment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() dto: AdminUpdateAssignmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.updateDonorAssignment(
+      id,
+      assignmentId,
+      dto,
+      user.userId,
+      user.roles[0],
+    );
+  }
+
+  @Post('blood-requests/:id/confirm-receipt')
+  @ApiOperation({ summary: 'Admin confirms blood receipt and records verified donation' })
+  confirmReceipt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminConfirmBloodReceiptDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.confirmBloodReceipt(
+      id,
+      dto,
+      user.userId,
+      user.roles[0],
+    );
+  }
+
+  @Post('blood-requests/:id/approve')
+  @ApiOperation({ summary: 'Approve a blood request (alias for verify/publish with optional donor)' })
+  approveRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.transitionBloodRequestStatus({
+      requestId: id,
+      newStatus: BloodRequestStatus.VERIFIED,
+      actorUserId: user.userId,
+      actorRole: user.roles[0],
+      reason: dto.reason,
+      assignedDonorId: dto.assignedDonorId,
+    });
+  }
+
+  @Patch('blood-requests/:id/tracking-stage')
+  @ApiOperation({ summary: 'Update blood request tracking stage from admin portal' })
+  updateTrackingStage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminUpdateTrackingStageDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.updateRequestTrackingStage(
+      id,
+      dto,
+      user.userId,
+      user.roles[0],
+    );
   }
 
   @Post('blood-requests/:id/verify')
@@ -306,6 +432,16 @@ export class AdminController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.donationsService.recordDonation(dto, user.userId);
+  }
+
+  @Patch('donations/:id')
+  @ApiOperation({ summary: 'Correct a donation record with mandatory reason and audit log' })
+  correctDonation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminCorrectDonationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.donationsService.correctDonation(id, dto, user.userId);
   }
 
   // --- Campaigns ---
@@ -501,6 +637,62 @@ export class AdminController {
   @ApiOperation({ summary: 'Get blood request analytics report' })
   getRequestReport() {
     return this.reportsService.getRequestReport();
+  }
+
+  @Get('reports/donors-detailed')
+  @ApiOperation({ summary: 'Get detailed donors list report with filter support' })
+  getDetailedDonorsReport(@Query() query: AdminReportQueryDto) {
+    return this.reportsService.getDetailedDonorReport(query);
+  }
+
+  @Get('reports/receivers')
+  @ApiOperation({ summary: 'Get blood receivers / requests report' })
+  getReceiversReport(@Query() query: AdminReportQueryDto) {
+    return this.reportsService.getReceiversReport(query);
+  }
+
+  @Get('reports/donations')
+  @ApiOperation({ summary: 'Get verified donations ledger report' })
+  getDonationsLedgerReport(@Query() query: AdminReportQueryDto) {
+    return this.reportsService.getDonationsLedgerReport(query);
+  }
+
+  @Get('reports/operations')
+  @ApiOperation({ summary: 'Get operational summaries, notification delivery stats, and audit activity' })
+  getOperationsReport(@Query() query: AdminReportQueryDto) {
+    return this.reportsService.getOperationsReport(query);
+  }
+
+  @Get('reports/supply-demand')
+  @ApiOperation({ summary: 'Get blood group supply vs demand gap report' })
+  getSupplyDemandReport() {
+    return this.reportsService.getSupplyDemandReport();
+  }
+
+  @Get('reports/eligibility-forecast')
+  @ApiOperation({ summary: 'Get donor 120-day cooldown & eligibility forecast report' })
+  getEligibilityForecastReport() {
+    return this.reportsService.getEligibilityForecastReport();
+  }
+
+  @Get('reports/export')
+  @ApiOperation({ summary: 'Download CSV or Excel (.xlsx) report for all filtered rows' })
+  async exportReport(
+    @Query() query: AdminReportQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const type = query.type || 'donors-detailed';
+    const format = query.format === 'xlsx' ? 'xlsx' : 'csv';
+    const { filename, contentType, buffer } = await this.reportsService.exportReport(
+      type,
+      format,
+      query,
+      user.userId,
+    );
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
   }
 
   // --- System Settings ---

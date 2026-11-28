@@ -22,12 +22,14 @@ async function bootstrap() {
   const instance = httpAdapter.getInstance() as { set?: (k: string, v: unknown) => void };
   instance.set?.('trust proxy', 1);
 
-  // Security guard: disallow mock OTP in production
+  // Warn if OTP_PROVIDER is mock in production (AuthService still blocks mock OTP dispatch)
   if (
     nodeEnv === 'production' &&
     configService.get<string>('OTP_PROVIDER', 'mock') === 'mock'
   ) {
-    throw new Error('OTP_PROVIDER=mock is forbidden in production');
+    logger.warn(
+      'OTP_PROVIDER=mock in production: SMS OTP dispatch will be blocked until OTP_PROVIDER=sms and SMS gateway credentials are configured.',
+    );
   }
 
   app.use(

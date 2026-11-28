@@ -1,18 +1,24 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   BloodRequestStatus,
+  BloodRequestTrackingStage,
   CampaignStatus,
   DonorApprovalStatus,
+  DonorAssignmentStatus,
   DonorAvailabilityStatus,
   Gender,
   RoleName,
+  UrgencyLevel,
 } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -30,6 +36,11 @@ export class AdminDonorsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(DonorApprovalStatus)
   approvalStatus?: DonorApprovalStatus;
+
+  @ApiPropertyOptional({ enum: DonorAvailabilityStatus })
+  @IsOptional()
+  @IsEnum(DonorAvailabilityStatus)
+  availabilityStatus?: DonorAvailabilityStatus;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -509,4 +520,311 @@ export class AdminAuditQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   actorUserId?: string;
+}
+
+export class AdminAssignDonorDto {
+  @ApiProperty()
+  @IsUUID()
+  donorId!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  publishIfPending?: boolean;
+}
+
+export class AdminUpdateTrackingStageDto {
+  @ApiProperty({ enum: BloodRequestTrackingStage })
+  @IsEnum(BloodRequestTrackingStage)
+  trackingStage!: BloodRequestTrackingStage;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  assignedDonorId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  units?: number;
+}
+
+export class AdminAssignDonorsDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  donorIds!: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  publishIfPending?: boolean;
+}
+
+export class AdminUpdateAssignmentDto {
+  @ApiProperty({ enum: ['REPLACE', 'REMOVE', 'MARK_UNAVAILABLE'] })
+  @IsIn(['REPLACE', 'REMOVE', 'MARK_UNAVAILABLE'])
+  action!: 'REPLACE' | 'REMOVE' | 'MARK_UNAVAILABLE';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  replacementDonorId?: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class AdminConfirmBloodReceiptDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  assignmentId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  donorId?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  units?: number;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  recipientConsentGranted?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class AdminCorrectDonationDto {
+  @ApiPropertyOptional({ minimum: 1, maximum: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  units?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  hospitalName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  donationDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  verified?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  recipientConsentGranted?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  correctionReason!: string;
+}
+
+export class AdminTrackingQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: BloodRequestStatus })
+  @IsOptional()
+  @IsEnum(BloodRequestStatus)
+  status?: BloodRequestStatus;
+
+  @ApiPropertyOptional({ enum: BloodRequestTrackingStage })
+  @IsOptional()
+  @IsEnum(BloodRequestTrackingStage)
+  trackingStage?: BloodRequestTrackingStage;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  bloodGroupId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+}
+
+export class AdminAssignmentsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: DonorAssignmentStatus })
+  @IsOptional()
+  @IsEnum(DonorAssignmentStatus)
+  status?: DonorAssignmentStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+}
+
+export class AdminReportQueryDto {
+  @ApiPropertyOptional({
+    enum: [
+      'donors',
+      'donors-detailed',
+      'receivers',
+      'donations',
+      'operations',
+      'supply-demand',
+      'eligibility-forecast',
+    ],
+  })
+  @IsOptional()
+  @IsString()
+  type?: string;
+
+  @ApiPropertyOptional({ enum: ['json', 'csv', 'xlsx'] })
+  @IsOptional()
+  @IsString()
+  format?: string;
+
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 500 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  limit?: number;
+
+  @ApiPropertyOptional({ enum: ['daily', 'weekly', 'monthly', 'yearly'] })
+  @IsOptional()
+  @IsIn(['daily', 'weekly', 'monthly', 'yearly'])
+  period?: 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  bloodGroupId?: string;
+
+  @ApiPropertyOptional({ enum: DonorApprovalStatus })
+  @IsOptional()
+  @IsEnum(DonorApprovalStatus)
+  approvalStatus?: DonorApprovalStatus;
+
+  @ApiPropertyOptional({ enum: DonorAvailabilityStatus })
+  @IsOptional()
+  @IsEnum(DonorAvailabilityStatus)
+  availabilityStatus?: DonorAvailabilityStatus;
+
+  @ApiPropertyOptional({ enum: BloodRequestStatus })
+  @IsOptional()
+  @IsEnum(BloodRequestStatus)
+  status?: BloodRequestStatus;
+
+  @ApiPropertyOptional({ enum: BloodRequestTrackingStage })
+  @IsOptional()
+  @IsEnum(BloodRequestTrackingStage)
+  trackingStage?: BloodRequestTrackingStage;
+
+  @ApiPropertyOptional({ enum: UrgencyLevel })
+  @IsOptional()
+  @IsEnum(UrgencyLevel)
+  urgencyLevel?: UrgencyLevel;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  divisionId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  districtId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  upazilaId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  unionId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  hospital?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }
