@@ -171,119 +171,149 @@ const INITIAL_CONTENTS = [
 async function main() {
   console.log('Starting Nurnagar Blood Bank database seed...');
 
-  // 1. Roles
-  for (const roleName of [RoleName.SUPER_ADMIN, RoleName.ADMIN, RoleName.DONOR]) {
-    await prisma.role.upsert({
-      where: { name: roleName },
-      update: {},
-      create: {
-        name: roleName,
-        description: `System role: ${roleName}`,
-      },
-    });
-  }
+  // Fast cold-start check when database is already bootstrapped
+  const [
+    existingRolesCount,
+    existingBgCount,
+    existingLocationCount,
+    existingSettingCount,
+    existingFaqCount,
+    existingContentCount,
+  ] = await Promise.all([
+    prisma.role.count(),
+    prisma.bloodGroup.count(),
+    prisma.location.count(),
+    prisma.systemSetting.count(),
+    prisma.faq.count(),
+    prisma.websiteContent.count(),
+  ]);
 
-  // 2. Blood Groups
-  for (const bg of BLOOD_GROUPS) {
-    await prisma.bloodGroup.upsert({
-      where: { code: bg.code },
-      update: {
-        nameEn: bg.nameEn,
-        nameBn: bg.nameBn,
-        rhFactor: bg.rhFactor,
-        sortOrder: bg.sortOrder,
-      },
-      create: bg,
-    });
-  }
-  console.log('Seeded 8 blood groups and 3 system roles.');
+  const masterReady =
+    existingRolesCount >= 3 &&
+    existingBgCount >= 8 &&
+    existingLocationCount >= 4500 &&
+    existingSettingCount >= 5 &&
+    existingFaqCount >= INITIAL_FAQS.length &&
+    existingContentCount >= INITIAL_CONTENTS.length;
 
-  // 3. Bangladesh Geographic Locations (skip heavy JSON import if already populated)
-  const existingLocationCount = await prisma.location.count();
   let defaultUpazilaCode = 'UPZ-183';
-  if (existingLocationCount < 4500) {
-    const locSummary = await seedLocations(prisma);
-    defaultUpazilaCode = locSummary.defaultUpazilaCode;
-    console.log('Seeded Bangladesh administrative locations:', locSummary);
+  if (!masterReady) {
+    // 1. Roles
+    for (const roleName of [RoleName.SUPER_ADMIN, RoleName.ADMIN, RoleName.DONOR]) {
+      await prisma.role.upsert({
+        where: { name: roleName },
+        update: {},
+        create: {
+          name: roleName,
+          description: `System role: ${roleName}`,
+        },
+      });
+    }
+
+    // 2. Blood Groups
+    for (const bg of BLOOD_GROUPS) {
+      await prisma.bloodGroup.upsert({
+        where: { code: bg.code },
+        update: {
+          nameEn: bg.nameEn,
+          nameBn: bg.nameBn,
+          rhFactor: bg.rhFactor,
+          sortOrder: bg.sortOrder,
+        },
+        create: bg,
+      });
+    }
+    console.log('Seeded 8 blood groups and 3 system roles.');
+
+    // 3. Bangladesh Geographic Locations (skip heavy JSON import if already populated)
+    if (existingLocationCount < 4500) {
+      const locSummary = await seedLocations(prisma);
+      defaultUpazilaCode = locSummary.defaultUpazilaCode;
+      console.log('Seeded Bangladesh administrative locations:', locSummary);
+    } else {
+      console.log(
+        `Skipped location import (${existingLocationCount} locations already present).`,
+      );
+    }
+
+    // 4. Default System Settings
+    const defaultSettings = [
+      {
+        key: 'default_search_location',
+        valueJson: {
+          divisionCode: 'DIV-3',
+          districtCode: 'DIST-21',
+          upazilaCode: defaultUpazilaCode,
+          labelBn: 'শ্যামনগর, সাতক্ষীরা',
+          labelEn: 'Shyamnagar, Satkhira',
+        },
+        description: 'Initial default geographic filter for public donor search',
+        isPublic: true,
+      },
+      {
+        key: 'donation_cooldown_days',
+        valueJson: { days: 120 },
+        description: 'Minimum days between whole blood donations',
+        isPublic: true,
+      },
+      {
+        key: 'request_default_expiry_hours',
+        valueJson: { hours: 72 },
+        description: 'Default expiry window after required date if unfulfilled',
+        isPublic: false,
+      },
+      {
+        key: 'organization_profile',
+        valueJson: {
+          nameEn: 'Nurnagar Blood Bank',
+          nameBn: 'নুরনগর ব্লাড ব্যাংক',
+          taglineBn: 'রক্ত দিন, জীবন বাঁচান',
+          taglineEn: 'Donate Blood, Save Lives',
+          contactPhone: '',
+          whatsappPhone: '',
+          contactEmail: '',
+        },
+        description: 'Public organization contact & identity configuration (configure real details in Admin Settings)',
+        isPublic: true,
+      },
+      {
+        key: 'admin_notification_email',
+        valueJson: {
+          email: process.env.SEED_SUPER_ADMIN_EMAIL?.trim() || '',
+          enabled: true,
+        },
+        description: 'Admin email address notified when a new urgent blood request is submitted',
+        isPublic: false,
+      },
+    ];
+
+    for (const setting of defaultSettings) {
+      await prisma.systemSetting.upsert({
+        where: { key: setting.key },
+        update: {},
+        create: setting,
+      });
+    }
+
+    // 5. FAQs & Website Contents (idempotent initial seed)
+    const existingFaqs = await prisma.faq.findMany({ select: { questionEn: true } });
+    const existingFaqSet = new Set(existingFaqs.map((f) => f.questionEn));
+    const missingFaqs = INITIAL_FAQS.filter((f) => !existingFaqSet.has(f.questionEn));
+    if (missingFaqs.length > 0) {
+      await prisma.faq.createMany({ data: missingFaqs });
+    }
+
+    for (const content of INITIAL_CONTENTS) {
+      await prisma.websiteContent.upsert({
+        where: { key: content.key },
+        update: {},
+        create: content,
+      });
+    }
   } else {
     console.log(
-      `Skipped location import (${existingLocationCount} locations already present).`,
+      `Master data already ready (${existingLocationCount} locations, ${existingFaqCount} FAQs). Skipping upserts.`,
     );
-  }
-
-  // 4. Default System Settings
-  const defaultSettings = [
-    {
-      key: 'default_search_location',
-      valueJson: {
-        divisionCode: 'DIV-3',
-        districtCode: 'DIST-21',
-        upazilaCode: defaultUpazilaCode,
-        labelBn: 'শ্যামনগর, সাতক্ষীরা',
-        labelEn: 'Shyamnagar, Satkhira',
-      },
-      description: 'Initial default geographic filter for public donor search',
-      isPublic: true,
-    },
-    {
-      key: 'donation_cooldown_days',
-      valueJson: { days: 120 },
-      description: 'Minimum days between whole blood donations',
-      isPublic: true,
-    },
-    {
-      key: 'request_default_expiry_hours',
-      valueJson: { hours: 72 },
-      description: 'Default expiry window after required date if unfulfilled',
-      isPublic: false,
-    },
-    {
-      key: 'organization_profile',
-      valueJson: {
-        nameEn: 'Nurnagar Blood Bank',
-        nameBn: 'নুরনগর ব্লাড ব্যাংক',
-        taglineBn: 'রক্ত দিন, জীবন বাঁচান',
-        taglineEn: 'Donate Blood, Save Lives',
-        contactPhone: '',
-        whatsappPhone: '',
-        contactEmail: '',
-      },
-      description: 'Public organization contact & identity configuration (configure real details in Admin Settings)',
-      isPublic: true,
-    },
-    {
-      key: 'admin_notification_email',
-      valueJson: {
-        email: process.env.SEED_SUPER_ADMIN_EMAIL?.trim() || '',
-        enabled: true,
-      },
-      description: 'Admin email address notified when a new urgent blood request is submitted',
-      isPublic: false,
-    },
-  ];
-
-  for (const setting of defaultSettings) {
-    await prisma.systemSetting.upsert({
-      where: { key: setting.key },
-      update: {},
-      create: setting,
-    });
-  }
-
-  // 5. FAQs & Website Contents (idempotent initial seed)
-  const existingFaqs = await prisma.faq.findMany({ select: { questionEn: true } });
-  const existingFaqSet = new Set(existingFaqs.map((f) => f.questionEn));
-  const missingFaqs = INITIAL_FAQS.filter((f) => !existingFaqSet.has(f.questionEn));
-  if (missingFaqs.length > 0) {
-    await prisma.faq.createMany({ data: missingFaqs });
-  }
-
-  for (const content of INITIAL_CONTENTS) {
-    await prisma.websiteContent.upsert({
-      where: { key: content.key },
-      update: {},
-      create: content,
-    });
   }
 
   // 6. Seed Super Admin from environment (only if email and password are provided)

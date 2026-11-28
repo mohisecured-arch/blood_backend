@@ -658,6 +658,44 @@ function hashTrackingToken(raw: string): string {
 }
 
 export async function seedShowcaseData(prisma: PrismaClient): Promise<void> {
+  // Fast cold-start guard: if full showcase dataset & real portraits are already present, exit in <200ms
+  const [
+    primaryDonor,
+    totalDonors,
+    totalRequests,
+    totalCampaigns,
+    totalDonations,
+    totalAuditLogs,
+    totalNotifications,
+  ] = await Promise.all([
+    prisma.donor.findFirst({
+      where: { phoneE164: '+8801711000101', isDeleted: false },
+      select: { id: true, photoUrl: true, user: { select: { passwordHash: true } } },
+    }),
+    prisma.donor.count({ where: { isDeleted: false } }),
+    prisma.bloodRequest.count(),
+    prisma.campaign.count({ where: { isPublished: true } }),
+    prisma.donation.count(),
+    prisma.auditLog.count(),
+    prisma.notification.count(),
+  ]);
+
+  if (
+    primaryDonor?.photoUrl?.startsWith('/api/v1/media/portraits/') &&
+    primaryDonor.user.passwordHash &&
+    totalDonors >= 300 &&
+    totalRequests >= 48 &&
+    totalCampaigns >= 8 &&
+    totalDonations >= 150 &&
+    totalAuditLogs >= 25 &&
+    totalNotifications >= 18
+  ) {
+    console.log(
+      `Showcase seed already present (${totalDonors} donors, ${totalRequests} requests, ${totalCampaigns} campaigns, ${totalDonations} donations). Skipping heavy upsert loops.`,
+    );
+    return;
+  }
+
   const bloodGroups = await prisma.bloodGroup.findMany();
   const bgMap = new Map(bloodGroups.map((bg) => [bg.code, bg]));
 

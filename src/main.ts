@@ -92,7 +92,11 @@ async function bootstrap() {
   }
 
   app.enableShutdownHooks();
-  await app.listen(port, '0.0.0.0');
+  const httpServer = await app.listen(port, '0.0.0.0');
+  // Prevent 502 Bad Gateway on Render/Nginx after idle keep-alive connection reuse
+  httpServer.keepAliveTimeout = 120_000;
+  httpServer.headersTimeout = 125_000;
+  httpServer.requestTimeout = 120_000;
   logger.log(`Nurnagar Blood Bank API listening on 0.0.0.0:${port} (${nodeEnv})`);
 }
 
