@@ -72,6 +72,10 @@ const HOSPITALS_NATIONAL = [
 async function cleanDemoData(): Promise<void> {
   console.log('Cleaning all [DEMO] showcase records...');
 
+  await prisma.auditLog.deleteMany({
+    where: { correlationId: { startsWith: 'demo-' } },
+  });
+
   await prisma.notification.deleteMany({
     where: {
       OR: [
@@ -215,7 +219,7 @@ async function seedDemoShowcase(): Promise<void> {
     }
   }
 
-  const TOTAL_DONORS = 260;
+  const TOTAL_DONORS = 320;
   const createdDonors: Array<{
     id: string;
     userId: string;
@@ -234,28 +238,31 @@ async function seedDemoShowcase(): Promise<void> {
     const displayName = `[DEMO] ${baseName}`;
     const phoneE164 = `+880170000${String(1001 + i)}`;
 
-    // Weight blood groups realistically (O+, A+, B+ higher frequency, negatives still well represented)
+    // Ensure every blood group (including negatives) is richly represented in Shyamnagar & nationwide
     const bgWeights = [0, 0, 2, 2, 4, 4, 4, 6, 1, 3, 5, 7];
-    const bg = bloodGroups[bgWeights[i % bgWeights.length] % bloodGroups.length];
+    const bg =
+      i < 160
+        ? bloodGroups[i % bloodGroups.length]
+        : bloodGroups[bgWeights[i % bgWeights.length] % bloodGroups.length];
 
-    // First 110 in Shyamnagar, next 50 across Satkhira, remaining 100 across all 8 divisions
+    // First 160 in Shyamnagar (20 per blood group), next 60 across Satkhira, remaining 100 across all 8 divisions
     let spot;
-    if (i < 110) {
+    if (i < 160) {
       spot = nationalSpots[i % shyamnagarUnions.length];
-    } else if (i < 160) {
+    } else if (i < 220) {
       spot = nationalSpots[shyamnagarUnions.length + (i % satkhiraUpazilas.length)];
     } else {
       spot = nationwideOnly[i % nationwideOnly.length];
     }
 
-    // Approval status mix: ~220 APPROVED, ~25 PENDING, ~10 SUSPENDED, ~5 REJECTED
+    // Approval status mix: 260 APPROVED, 35 PENDING, 15 SUSPENDED, 10 REJECTED
     let approvalStatus: DonorApprovalStatus = DonorApprovalStatus.APPROVED;
-    if (i >= 220 && i < 245) approvalStatus = DonorApprovalStatus.PENDING;
-    else if (i >= 245 && i < 255) approvalStatus = DonorApprovalStatus.SUSPENDED;
-    else if (i >= 255) approvalStatus = DonorApprovalStatus.REJECTED;
+    if (i >= 260 && i < 295) approvalStatus = DonorApprovalStatus.PENDING;
+    else if (i >= 295 && i < 310) approvalStatus = DonorApprovalStatus.SUSPENDED;
+    else if (i >= 310) approvalStatus = DonorApprovalStatus.REJECTED;
 
     const availabilityStatus =
-      i % 6 === 0
+      i % 7 === 0
         ? DonorAvailabilityStatus.UNAVAILABLE
         : DonorAvailabilityStatus.AVAILABLE;
 
@@ -336,21 +343,21 @@ async function seedDemoShowcase(): Promise<void> {
 
   console.log(`Created ${createdDonors.length} [DEMO] donors.`);
 
-  // Seed 36 [DEMO] Blood Requests
-  const TOTAL_REQUESTS = 36;
+  // Seed 48 [DEMO] Blood Requests (24 PUBLISHED across all 8 blood groups, 12 PENDING, 8 FULFILLED, 4 EXPIRED)
+  const TOTAL_REQUESTS = 48;
   const createdRequestIds: string[] = [];
 
   for (let r = 0; r < TOTAL_REQUESTS; r++) {
     const bg = bloodGroups[r % bloodGroups.length];
-    const isSatkhira = r < 22;
+    const isSatkhira = r < 28;
     const spot = isSatkhira
       ? nationalSpots[r % satkhiraUpazilas.length]
       : nationwideOnly[r % nationwideOnly.length];
 
     let status: BloodRequestStatus = BloodRequestStatus.PUBLISHED;
-    if (r >= 16 && r < 26) status = BloodRequestStatus.PENDING;
-    else if (r >= 26 && r < 32) status = BloodRequestStatus.FULFILLED;
-    else if (r >= 32) status = BloodRequestStatus.EXPIRED;
+    if (r >= 24 && r < 36) status = BloodRequestStatus.PENDING;
+    else if (r >= 36 && r < 44) status = BloodRequestStatus.FULFILLED;
+    else if (r >= 44) status = BloodRequestStatus.EXPIRED;
 
     const urgency =
       r % 3 === 0
@@ -415,23 +422,23 @@ async function seedDemoShowcase(): Promise<void> {
 
   console.log(`Created ${createdRequestIds.length} [DEMO] blood requests.`);
 
-  // Seed 90 [DEMO] Verified Donations
+  // Seed 160 [DEMO] Verified Donations
   const approvedDonors = createdDonors.filter(
     (d) => d.approvalStatus === DonorApprovalStatus.APPROVED,
   );
   const donationRows = [];
-  for (let k = 0; k < 90; k++) {
+  for (let k = 0; k < 160; k++) {
     const donor = approvedDonors[k % approvedDonors.length];
     donationRows.push({
       donorId: donor.id,
-      bloodRequestId: k < 12 ? createdRequestIds[26 + (k % 6)] : null,
+      bloodRequestId: k < 16 ? createdRequestIds[36 + (k % 8)] : null,
       bloodGroupId: donor.bloodGroupId,
       locationUpazilaId: donor.upazilaId,
       hospitalName:
         k % 2 === 0
           ? HOSPITALS_SATKHIRA[k % HOSPITALS_SATKHIRA.length]
           : HOSPITALS_NATIONAL[k % HOSPITALS_NATIONAL.length],
-      donationDate: new Date(Date.now() - (15 + k * 4) * 24 * 60 * 60 * 1000),
+      donationDate: new Date(Date.now() - (5 + k * 2) * 24 * 60 * 60 * 1000),
       units: 1,
       notes: '[DEMO] Verified showcase blood donation record',
       verified: true,
@@ -440,7 +447,7 @@ async function seedDemoShowcase(): Promise<void> {
   await prisma.donation.createMany({ data: donationRows });
   console.log(`Created ${donationRows.length} [DEMO] verified donations.`);
 
-  // Seed 8 [DEMO] Campaigns with generated professional images
+  // Seed 6 [DEMO] Campaigns with real clinical/community photography
   const demoCampaigns = [
     {
       slug: 'demo-nurnagar-winter-blood-camp-2026',
@@ -458,7 +465,7 @@ async function seedDemoShowcase(): Promise<void> {
       startsAt: new Date(Date.now() + 5 * 24 * 3600 * 1000),
       endsAt: new Date(Date.now() + 5 * 24 * 3600 * 1000 + 7 * 3600 * 1000),
       status: CampaignStatus.UPCOMING,
-      imageUrl: '/images/campaign-rural-camp.svg',
+      imageUrl: '/images/campaign-rural-camp.jpg',
     },
     {
       slug: 'demo-shyamnagar-coastal-youth-drive',
@@ -476,7 +483,7 @@ async function seedDemoShowcase(): Promise<void> {
       startsAt: new Date(Date.now() - 2 * 3600 * 1000),
       endsAt: new Date(Date.now() + 6 * 3600 * 1000),
       status: CampaignStatus.ONGOING,
-      imageUrl: '/images/donor-community.svg',
+      imageUrl: '/images/donor-community.jpg',
     },
     {
       slug: 'demo-satkhira-college-awareness-seminar',
@@ -512,7 +519,43 @@ async function seedDemoShowcase(): Promise<void> {
       startsAt: new Date(Date.now() - 18 * 24 * 3600 * 1000),
       endsAt: new Date(Date.now() - 18 * 24 * 3600 * 1000 + 6 * 3600 * 1000),
       status: CampaignStatus.COMPLETED,
-      imageUrl: '/images/campaign-rural-camp.svg',
+      imageUrl: '/images/campaign-blood-logistics.jpg',
+    },
+    {
+      slug: 'demo-khulna-divisional-thalassemia-drive',
+      titleBn: '[ডেমো] খুলনা বিভাগীয় থ্যালাসেমিয়া সহায়তা রক্তদান দিবস',
+      titleEn: '[DEMO] Khulna Divisional Thalassemia Support Blood Drive',
+      summaryBn: 'বিভাগীয় পর্যায়ে নিয়মিত প্লাটিলেট ও হোল ব্লাড দাতা সমন্বয় উদ্যোগ।',
+      summaryEn: 'Divisional coordination camp supporting pediatric Thalassemia care.',
+      descriptionBn:
+        'খুলনা মেডিকেল কলেজ ও সাতক্ষীরার স্বেচ্ছাসেবী সংগঠনের যৌথ অংশগ্রহণে রক্তদান ও রোগী সহায়তা ক্যাম্প।',
+      descriptionEn:
+        'Collaborative blood collection initiative across Khulna and Satkhira voluntary networks.',
+      locationTextBn: 'সোনাডাঙ্গা, খুলনা',
+      locationTextEn: 'Sonadanga, Khulna',
+      upazilaId: nationwideOnly[0]?.upazilaId ?? shyamnagarUpazila.id,
+      startsAt: new Date(Date.now() + 21 * 24 * 3600 * 1000),
+      endsAt: new Date(Date.now() + 21 * 24 * 3600 * 1000 + 6 * 3600 * 1000),
+      status: CampaignStatus.UPCOMING,
+      imageUrl: '/images/hero-donation.jpg',
+    },
+    {
+      slug: 'demo-kaikhali-coastal-maternal-campaign',
+      titleBn: '[ডেমো] কৈখালী ও রমজাননগর নিরাপদ মাতৃত্ব রক্তদান কর্মসূচি',
+      titleEn: '[DEMO] Kaikhali & Ramjannagar Safe Maternal Blood Drive',
+      summaryBn: 'উপকূলীয় সীমান্ত এলাকার প্রসূতি মায়েদের জরুরি রক্ত সহায়তা নিশ্চিতকরণ।',
+      summaryEn: 'Rapid donor readiness campaign for maternal emergencies near Kaikhali.',
+      descriptionBn:
+        'কৈখালী ও রমজাননগর ইউনিয়নের নিবন্ধিত স্বেচ্ছাসেবীদের নিয়ে নিরাপদ রক্ত সংগ্রহ ও জরুরি ডিসপ্যাচ মহড়া।',
+      descriptionEn:
+        'Emergency blood dispatch readiness and voluntary donation drive for coastal unions.',
+      locationTextBn: 'কৈখালী বাজার, শ্যামনগর, সাতক্ষীরা',
+      locationTextEn: 'Kaikhali Bazar, Shyamnagar, Satkhira',
+      upazilaId: shyamnagarUpazila.id,
+      startsAt: new Date(Date.now() - 9 * 24 * 3600 * 1000),
+      endsAt: new Date(Date.now() - 9 * 24 * 3600 * 1000 + 5 * 3600 * 1000),
+      status: CampaignStatus.COMPLETED,
+      imageUrl: '/images/campaign-rural-camp.jpg',
     },
   ];
 
@@ -524,8 +567,8 @@ async function seedDemoShowcase(): Promise<void> {
     });
   }
 
-  // Seed sample in-app notifications for first 10 demo donors
-  for (const d of approvedDonors.slice(0, 10)) {
+  // Seed sample in-app notifications for first 20 demo donors
+  for (const d of approvedDonors.slice(0, 20)) {
     await prisma.notification.create({
       data: {
         recipientUserId: d.userId,
@@ -542,6 +585,39 @@ async function seedDemoShowcase(): Promise<void> {
       },
     });
   }
+
+  // Seed 24 [DEMO] Audit Log entries for Admin Audit Logs screen
+  const adminUser = await prisma.appUser.findFirst({
+    where: { userRoles: { some: { role: { name: RoleName.SUPER_ADMIN } } } },
+    select: { id: true },
+  });
+  const auditActions = [
+    { action: 'DONOR_APPROVED', entityType: 'Donor' },
+    { action: 'BLOOD_REQUEST_PUBLISHED', entityType: 'BloodRequest' },
+    { action: 'DONATION_RECORDED', entityType: 'Donation' },
+    { action: 'CAMPAIGN_CREATED', entityType: 'Campaign' },
+  ];
+  await prisma.auditLog.createMany({
+    data: Array.from({ length: 24 }, (_, idx) => {
+      const act = auditActions[idx % auditActions.length];
+      return {
+        actorUserId: adminUser?.id ?? null,
+        actorRole: 'SUPER_ADMIN',
+        action: act.action,
+        entityType: act.entityType,
+        entityId:
+          act.entityType === 'Donor'
+            ? approvedDonors[idx % approvedDonors.length]?.id ?? null
+            : createdRequestIds[idx % createdRequestIds.length] ?? null,
+        newData: { demoShowcase: true, sequence: idx + 1 },
+        ipAddress: '103.145.0.10',
+        userAgent: 'NurnagarBloodBank-DemoShowcase/1.0',
+        correlationId: `demo-audit-${String(idx + 1).padStart(3, '0')}`,
+        createdAt: new Date(Date.now() - idx * 3600 * 1000),
+      };
+    }),
+  });
+  console.log('Created 24 [DEMO] admin audit logs.');
 
   // Add 5 more helpful FAQs if fewer than 8 exist
   const faqCount = await prisma.faq.count();
