@@ -5,7 +5,7 @@ NestJS + Prisma + PostgreSQL + BullMQ REST API (`/api/v1`).
 ## Render Deployment Settings
 - **Build Command:** `npm ci && npm run build`
 - **Pre-Deploy Command:** `npx prisma migrate deploy && npx tsx prisma/seed.ts`
-- **Start Command:** `node dist/main.js` (or `npm run start:prod` to auto-run `prisma migrate deploy`)
+- **Start Command:** `node dist/src/main.js` (or `npm start` / `npm run start:prod`)
 - **Health Check Path:** `/api/v1/health`
 
 ## Required Render Environment Variables

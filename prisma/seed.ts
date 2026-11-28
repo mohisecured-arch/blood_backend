@@ -156,9 +156,18 @@ async function main() {
   }
   console.log('Seeded 8 blood groups and 3 system roles.');
 
-  // 3. Bangladesh Geographic Locations
-  const locSummary = await seedLocations(prisma);
-  console.log('Seeded Bangladesh administrative locations:', locSummary);
+  // 3. Bangladesh Geographic Locations (skip heavy JSON import if already populated)
+  const existingLocationCount = await prisma.location.count();
+  let defaultUpazilaCode = 'UPZ-183';
+  if (existingLocationCount < 4500) {
+    const locSummary = await seedLocations(prisma);
+    defaultUpazilaCode = locSummary.defaultUpazilaCode;
+    console.log('Seeded Bangladesh administrative locations:', locSummary);
+  } else {
+    console.log(
+      `Skipped location import (${existingLocationCount} locations already present).`,
+    );
+  }
 
   // 4. Default System Settings
   const defaultSettings = [
@@ -167,7 +176,7 @@ async function main() {
       valueJson: {
         divisionCode: 'DIV-3',
         districtCode: 'DIST-21',
-        upazilaCode: locSummary.defaultUpazilaCode,
+        upazilaCode: defaultUpazilaCode,
         labelBn: 'শ্যামনগর, সাতক্ষীরা',
         labelEn: 'Shyamnagar, Satkhira',
       },
