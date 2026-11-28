@@ -25,6 +25,7 @@ export class ReportsService {
       fulfilledRequests,
       coveredDistrictGroups,
       coveredUpazilaGroups,
+      bloodGroupCountsRaw,
       demoDonorCount,
     ] = await Promise.all([
       this.prisma.donor.count({
@@ -58,10 +59,24 @@ export class ReportsService {
         by: ['upazilaId'],
         where: { approvalStatus: DonorApprovalStatus.APPROVED, isDeleted: false },
       }),
+      this.prisma.donor.groupBy({
+        by: ['bloodGroupId'],
+        where: {
+          approvalStatus: DonorApprovalStatus.APPROVED,
+          availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
+          isDeleted: false,
+        },
+        _count: { _all: true },
+      }),
       this.prisma.donor.count({
         where: { fullName: { startsWith: '[DEMO]' }, isDeleted: false },
       }),
     ]);
+
+    const bloodGroupCounts: Record<string, number> = {};
+    for (const row of bloodGroupCountsRaw) {
+      bloodGroupCounts[row.bloodGroupId] = row._count._all;
+    }
 
     return {
       approvedDonors,
@@ -71,6 +86,7 @@ export class ReportsService {
       fulfilledRequests,
       coveredDistricts: coveredDistrictGroups.length,
       coveredUpazilas: coveredUpazilaGroups.length,
+      bloodGroupCounts,
       isDemoEnvironment:
         demoDonorCount > 0 ||
         (process.env.NODE_ENV !== 'production' &&
