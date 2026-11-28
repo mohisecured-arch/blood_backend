@@ -1,13 +1,4 @@
-import {
-  BloodRequestStatus,
-  CampaignStatus,
-  DonorApprovalStatus,
-  DonorAvailabilityStatus,
-  Gender,
-  PrismaClient,
-  RoleName,
-  UrgencyLevel,
-} from '@prisma/client';
+import { PrismaClient, RoleName } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { seedLocations } from './seed-locations';
 
@@ -294,6 +285,100 @@ async function main() {
   }
 
   console.log('Master data and Super Admin seed completed successfully.');
+
+  // 7. Purge any legacy [DEMO] showcase records & dead /images/donors/* paths from older versions
+  const demoRequests = await prisma.bloodRequest.findMany({
+    where: {
+      OR: [
+        { requestNumber: { startsWith: 'NBB-DEMO-' } },
+        { patientName: { startsWith: '[DEMO]' } },
+      ],
+    },
+    select: { id: true },
+  });
+  const demoRequestIds = demoRequests.map((r) => r.id);
+
+  const demoDonors = await prisma.donor.findMany({
+    where: {
+      OR: [
+        { fullName: { startsWith: '[DEMO]' } },
+        { displayName: { startsWith: '[DEMO]' } },
+        { user: { email: { endsWith: '@demo.nurnagarbloodbank.org' } } },
+      ],
+    },
+    select: { id: true, userId: true },
+  });
+  const demoDonorIds = demoDonors.map((d) => d.id);
+  const demoUserIds = demoDonors.map((d) => d.userId);
+
+  if (demoRequestIds.length > 0 || demoDonorIds.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      if (demoRequestIds.length > 0) {
+        await tx.donationConfirmation.deleteMany({
+          where: { bloodRequestId: { in: demoRequestIds } },
+        });
+        await tx.donation.deleteMany({
+          where: { bloodRequestId: { in: demoRequestIds } },
+        });
+        await tx.donorAssignment.deleteMany({
+          where: { bloodRequestId: { in: demoRequestIds } },
+        });
+        await tx.bloodRequestTracking.deleteMany({
+          where: { bloodRequestId: { in: demoRequestIds } },
+        });
+        await tx.bloodRequestStatusHistory.deleteMany({
+          where: { bloodRequestId: { in: demoRequestIds } },
+        });
+        await tx.bloodRequest.deleteMany({
+          where: { id: { in: demoRequestIds } },
+        });
+      }
+      if (demoDonorIds.length > 0) {
+        await tx.donationConfirmation.deleteMany({
+          where: { donation: { donorId: { in: demoDonorIds } } },
+        });
+        await tx.donation.deleteMany({
+          where: { donorId: { in: demoDonorIds } },
+        });
+        await tx.donorAssignment.deleteMany({
+          where: { donorId: { in: demoDonorIds } },
+        });
+        await tx.donorConsent.deleteMany({
+          where: { donorId: { in: demoDonorIds } },
+        });
+        await tx.donorStatusHistory.deleteMany({
+          where: { donorId: { in: demoDonorIds } },
+        });
+        await tx.notification.deleteMany({
+          where: { recipientDonorId: { in: demoDonorIds } },
+        });
+        await tx.donor.deleteMany({
+          where: { id: { in: demoDonorIds } },
+        });
+      }
+      if (demoUserIds.length > 0) {
+        await tx.userRole.deleteMany({ where: { userId: { in: demoUserIds } } });
+        await tx.appUser.deleteMany({ where: { id: { in: demoUserIds } } });
+      }
+    });
+    console.log(
+      `Cleaned up ${demoRequestIds.length} legacy demo requests and ${demoDonorIds.length} legacy demo donors.`,
+    );
+  }
+
+  await prisma.campaign.deleteMany({
+    where: {
+      OR: [
+        { titleEn: { startsWith: '[DEMO]' } },
+        { titleBn: { startsWith: '[DEMO]' } },
+      ],
+    },
+  });
+
+  await prisma.donor.updateMany({
+    where: { photoUrl: { startsWith: '/images/donors/' } },
+    data: { photoUrl: null },
+  });
 }
 
 main()
