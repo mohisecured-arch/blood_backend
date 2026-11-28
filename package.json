@@ -26,7 +26,9 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
-    "geo:import": "tsx prisma/seed-locations.ts"
+    "geo:import": "tsx prisma/seed-locations.ts",
+    "seed:demo": "tsx prisma/seed-demo-showcase.ts",
+    "demo:clean": "tsx prisma/seed-demo-showcase.ts --clean"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.4",

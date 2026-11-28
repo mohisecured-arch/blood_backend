@@ -25,6 +25,7 @@ export class ReportsService {
       fulfilledRequests,
       coveredDistrictGroups,
       coveredUpazilaGroups,
+      demoDonorCount,
     ] = await Promise.all([
       this.prisma.donor.count({
         where: { approvalStatus: DonorApprovalStatus.APPROVED, isDeleted: false },
@@ -57,6 +58,9 @@ export class ReportsService {
         by: ['upazilaId'],
         where: { approvalStatus: DonorApprovalStatus.APPROVED, isDeleted: false },
       }),
+      this.prisma.donor.count({
+        where: { fullName: { startsWith: '[DEMO]' }, isDeleted: false },
+      }),
     ]);
 
     return {
@@ -68,8 +72,9 @@ export class ReportsService {
       coveredDistricts: coveredDistrictGroups.length,
       coveredUpazilas: coveredUpazilaGroups.length,
       isDemoEnvironment:
-        process.env.NODE_ENV !== 'production' &&
-        process.env.SEED_DEMO_DATA === 'true',
+        demoDonorCount > 0 ||
+        (process.env.NODE_ENV !== 'production' &&
+          process.env.SEED_DEMO_DATA === 'true'),
       computedAt: now.toISOString(),
     };
   }
