@@ -247,4 +247,40 @@ export class StorageService {
       throw new NotFoundException('Media object not found');
     }
   }
+
+  async readBundledAsset(
+    folder: 'portraits' | 'campaigns',
+    fileName: string,
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    const clean = fileName.trim();
+    if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(clean)) {
+      throw new NotFoundException('Media asset not found');
+    }
+
+    const candidates = [
+      path.resolve(process.cwd(), 'assets', folder, clean),
+      path.resolve(__dirname, '../../../assets', folder, clean),
+    ];
+
+    const ext = path.extname(clean).toLowerCase();
+    const mimeType =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : 'image/jpeg';
+
+    for (const candidate of candidates) {
+      const allowedRoot = path.resolve(path.dirname(candidate), '..');
+      if (!candidate.startsWith(allowedRoot)) continue;
+      try {
+        const buffer = await fs.promises.readFile(candidate);
+        return { buffer, mimeType };
+      } catch {
+        // Try next candidate
+      }
+    }
+
+    throw new NotFoundException('Media asset not found');
+  }
 }

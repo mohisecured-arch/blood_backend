@@ -20,6 +20,8 @@ import {
 import { AuthService, RequestMeta } from './auth.service';
 import {
   AdminLoginDto,
+  ChangePasswordDto,
+  DonorLoginDto,
   RefreshTokenDto,
   RequestOtpDto,
   VerifyOtpDto,
@@ -138,6 +140,26 @@ export class AuthController {
   }
 
   @Public()
+  @Post('donor/login')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Donor email or mobile number + password authentication' })
+  async donorLogin(
+    @Body() dto: DonorLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.donorLogin(dto, this.extractMeta(req));
+    this.setRefreshCookie(res, result.refreshToken);
+    return {
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      expiresIn: result.expiresIn,
+      user: result.user,
+    };
+  }
+
+  @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate refresh token and obtain new access token' })
@@ -160,6 +182,23 @@ export class AuthController {
       expiresIn: result.expiresIn,
       user: result.user,
     };
+  }
+
+  @Post('change-password')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change password for authenticated donor or admin' })
+  changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+  ) {
+    return this.authService.changePassword(
+      user.userId,
+      dto,
+      this.extractMeta(req),
+    );
   }
 
   @Public()

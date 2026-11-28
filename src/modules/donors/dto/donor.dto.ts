@@ -9,6 +9,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsEmail,
   IsEnum,
   IsIn,
   IsInt,
@@ -97,6 +98,19 @@ export class RegisterDonorDto {
   @MinLength(10)
   @MaxLength(20)
   phone!: string;
+
+  @ApiPropertyOptional({ example: 'donor@example.com' })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(150)
+  email?: string;
+
+  @ApiPropertyOptional({ example: 'Donor@2026' })
+  @IsOptional()
+  @IsString()
+  @MinLength(6)
+  @MaxLength(120)
+  password?: string;
 
   @ApiPropertyOptional({ example: '01712345678' })
   @IsOptional()

@@ -24,4 +24,38 @@ export class StorageController {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.send(buffer);
   }
+
+  @Public()
+  @Get('portraits/:fileName')
+  @ApiOperation({ summary: 'Serve real donor portrait assets' })
+  async getPortraitAsset(
+    @Param('fileName') fileName: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, mimeType } = await this.storageService.readBundledAsset(
+      'portraits',
+      fileName,
+    );
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.send(buffer);
+  }
+
+  @Public()
+  @Get('campaigns/:fileName')
+  @ApiOperation({ summary: 'Serve real campaign photo assets' })
+  async getCampaignAsset(
+    @Param('fileName') fileName: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, mimeType } = await this.storageService.readBundledAsset(
+      'campaigns',
+      fileName,
+    );
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.send(buffer);
+  }
 }

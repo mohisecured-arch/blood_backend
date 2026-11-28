@@ -77,6 +77,7 @@ describe('Nurnagar Blood Bank API (Supertest)', () => {
       faq: { findMany: jest.fn().mockResolvedValue([]) },
       websiteContent: { findFirst: jest.fn().mockResolvedValue(null) },
       systemSetting: { findMany: jest.fn().mockResolvedValue([]) },
+      appUser: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
 
@@ -214,5 +215,17 @@ describe('Nurnagar Blood Bank API (Supertest)', () => {
       .post('/api/v1/auth/otp/request')
       .send({ phone: '01712345678', unexpectedRole: RoleName.SUPER_ADMIN })
       .expect(400);
+  });
+
+  it('POST /api/v1/auth/donor/login enforces validation and returns 401 when donor user is not found', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/donor/login')
+      .send({ identifier: 'ab', password: '123' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/donor/login')
+      .send({ identifier: '01711000101', password: 'WrongPassword!' })
+      .expect(401);
   });
 });

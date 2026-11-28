@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   InternalServerErrorException,
   UnauthorizedException,
@@ -189,5 +190,122 @@ describe('AuthService', () => {
     expect(auditService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'REFRESH_TOKEN_REUSE_DETECTED' }),
     );
+  });
+
+  it('authenticates donor using email or mobile number and password without OTP', async () => {
+    const { service, prisma } = createMocks();
+    const passwordHash = await argon2.hash('Donor@2026');
+    prisma.appUser.findUnique.mockResolvedValue({
+      id: 'user-d1',
+      email: 'tariqul@nurnagarbloodbank.org',
+      phoneE164: '+8801711000101',
+      passwordHash,
+      displayName: 'Tariqul Islam',
+      preferredLocale: 'bn',
+      isActive: true,
+      isLocked: false,
+      lockedUntil: null,
+      failedLoginAttempts: 0,
+      userRoles: [{ role: { name: RoleName.DONOR } }],
+      donorProfile: { id: 'donor-1', isDeleted: false, displayName: 'Tariqul Islam' },
+    });
+    prisma.refreshToken.create.mockResolvedValue({ id: 'rt-d1' });
+
+    const byPhone = await service.donorLogin(
+      { identifier: '01711000101', password: 'Donor@2026' },
+      {},
+    );
+    expect(byPhone.accessToken).toBe('signed-access-jwt');
+    expect(byPhone.user.donorId).toBe('donor-1');
+
+    const byEmail = await service.donorLogin(
+      { identifier: 'tariqul@nurnagarbloodbank.org', password: 'Donor@2026' },
+      {},
+    );
+    expect(byEmail.user.email).toBe('tariqul@nurnagarbloodbank.org');
+
+    await expect(
+      service.donorLogin({ identifier: '01711000101', password: 'WrongPassword' }, {}),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('changes password for authenticated donor and admin with current-password validation', async () => {
+    const { service, prisma, auditService } = createMocks();
+    const currentHash = await argon2.hash('Donor@2026');
+
+    prisma.appUser.findUnique.mockResolvedValue({
+      id: 'user-d1',
+      passwordHash: currentHash,
+      isActive: true,
+      isLocked: false,
+      lockedUntil: null,
+      userRoles: [{ role: { name: RoleName.DONOR } }],
+    });
+    prisma.appUser.update.mockResolvedValue({ id: 'user-d1' });
+
+    await expect(
+      service.changePassword(
+        'user-d1',
+        {
+          currentPassword: 'Donor@2026',
+          newPassword: 'NewPass@2026',
+          confirmPassword: 'DifferentPass',
+        },
+        {},
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.changePassword(
+        'user-d1',
+        {
+          currentPassword: 'WrongCurrentPassword',
+          newPassword: 'NewPass@2026',
+          confirmPassword: 'NewPass@2026',
+        },
+        {},
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+
+    const res = await service.changePassword(
+      'user-d1',
+      {
+        currentPassword: 'Donor@2026',
+        newPassword: 'NewPass@2026',
+        confirmPassword: 'NewPass@2026',
+      },
+      {},
+    );
+    expect(res.changed).toBe(true);
+    expect(prisma.appUser.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'user-d1' },
+        data: expect.objectContaining({ passwordHash: expect.any(String) }),
+      }),
+    );
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'USER_PASSWORD_CHANGED' }),
+    );
+
+    // Enforces minimum 8-character password for admin accounts
+    prisma.appUser.findUnique.mockResolvedValue({
+      id: 'user-a1',
+      passwordHash: currentHash,
+      isActive: true,
+      isLocked: false,
+      lockedUntil: null,
+      userRoles: [{ role: { name: RoleName.ADMIN } }],
+    });
+    await expect(
+      service.changePassword(
+        'user-a1',
+        {
+          currentPassword: 'Donor@2026',
+          newPassword: 'short7',
+          confirmPassword: 'short7',
+        },
+        {},
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

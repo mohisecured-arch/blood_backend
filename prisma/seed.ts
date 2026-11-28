@@ -1,6 +1,7 @@
 import { PrismaClient, RoleName } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { seedLocations } from './seed-locations';
+import { seedShowcaseData } from './seed-showcase';
 
 const prisma = new PrismaClient();
 
@@ -65,6 +66,56 @@ const INITIAL_FAQS = [
       'Yes. While initiated for Shyamnagar, Satkhira, the platform supports all 8 divisions, 64 districts, and all upazilas across Bangladesh.',
     category: 'coverage',
     sortOrder: 5,
+  },
+  {
+    questionBn: 'রক্তের আবেদনের পর রোগীর পরিবারের নম্বর কি সবাই দেখতে পাবেন?',
+    questionEn: 'Is the patient or attendant contact number visible for urgent blood requests?',
+    answerBn:
+      'হ্যাঁ। জরুরি মুহূর্তে স্বেচ্ছাসেবী রক্তদাতারা যেন দেরি না করে সরাসরি রোগীর পরিবারের সাথে যোগাযোগ করতে পারেন, সেজন্য আবেদনের সময় দেওয়া যোগাযোগের নম্বরটি প্রকাশিত আবেদনে প্রদর্শিত হয়।',
+    answerEn:
+      'Yes. So voluntary donors can respond without delay during emergencies, the mandatory emergency contact number provided during submission is shown on published requests.',
+    category: 'requests',
+    sortOrder: 6,
+  },
+  {
+    questionBn: 'আমি আমার রক্তের আবেদনের বর্তমান অবস্থা কীভাবে ট্র্যাক করব?',
+    questionEn: 'How can I track the real-time status of my blood request?',
+    answerBn:
+      'আবেদন জমা দেওয়ার পর প্রাপ্ত ট্র্যাকিং নম্বর ও ট্র্যাকিং কোড ব্যবহার করে "আবেদন ট্র্যাক করুন" পাতা থেকে অনুমোদন, দাতা নির্ধারণ, দাতার পথে রওনা ও রক্ত গ্রহণ পর্যন্ত প্রতিটি ধাপ দেখা যায়।',
+    answerEn:
+      'Use the tracking number and code received after submission on the Track Request page to follow every stage from admin approval and donor matching to blood receipt confirmation.',
+    category: 'tracking',
+    sortOrder: 7,
+  },
+  {
+    questionBn: 'নিয়মিত কর্মব্যস্ততা থাকলে নির্দিষ্ট দিন বা সপ্তাহের দিন অনুযায়ী সময়সূচি কীভাবে নির্ধারণ করব?',
+    questionEn: 'Can I set my availability for specific weekdays or custom dates?',
+    answerBn:
+      'অবশ্যই। ডোনার পোর্টালের "সময়সূচি ও প্রাপ্যতা" পাতা থেকে আপনি সর্বদা প্রস্তুত, নির্দিষ্ট সাপ্তাহিক দিন (যেমন শুক্র-শনি), অথবা ক্যালেন্ডারের নির্দিষ্ট তারিখ ও সময়সীমা নির্ধারণ করতে পারবেন।',
+    answerEn:
+      'Yes. From the Availability page in the Donor Portal, you can set Always Available, recurring Weekdays, or specific calendar date ranges.',
+    category: 'scheduling',
+    sortOrder: 8,
+  },
+  {
+    questionBn: 'নিবন্ধনের পর রক্তদাতা কি নিজস্ব ছবি ও প্রোফাইল তথ্য পরিবর্তন করতে পারবেন?',
+    questionEn: 'Can a registered donor upload a photo and update profile information later?',
+    answerBn:
+      'হ্যাঁ। নিবন্ধনের সময় ছবি আপলোড সম্পূর্ণ ঐচ্ছিক এবং পরবর্তীতে ডোনার পোর্টালের প্রোফাইল পাতা থেকে যেকোনো সময় ছবি আপলোড বা পরিবর্তন এবং ঠিকানা ও রক্তদানের তারিখ হালনাগাদ করা যায়।',
+    answerEn:
+      'Yes. Photo upload is optional during registration, and donors can upload or change their portrait photo and edit profile details anytime from the Donor Portal.',
+    category: 'profile',
+    sortOrder: 9,
+  },
+  {
+    questionBn: 'রক্তদান করতে যাওয়ার আগে দাতার কী কী বিষয় খেয়াল রাখা উচিত?',
+    questionEn: 'What checklist should a donor follow before visiting the hospital to donate?',
+    answerBn:
+      'রক্তদানের অন্তত ২-৩ ঘণ্টা আগে পুষ্টিকর খাবার ও পর্যাপ্ত পানি পান করুন, অন্তত ৬ ঘণ্টা ভালো ঘুম নিশ্চিত করুন, রোগীর পরিচয় ও ক্রস-ম্যাচিং নিশ্চিত হোন এবং নতুন ও জীবাণুমুক্ত সূচ ব্যবহারের বিষয়টি যাচাই করুন।',
+    answerEn:
+      'Eat a healthy meal and drink water 2–3 hours before donating, get at least 6 hours of sleep, confirm cross-matching at the hospital blood bank, and verify a sterile single-use needle is used.',
+    category: 'safety',
+    sortOrder: 10,
   },
 ];
 
@@ -220,9 +271,11 @@ async function main() {
   }
 
   // 5. FAQs & Website Contents (idempotent initial seed)
-  const existingFaqCount = await prisma.faq.count();
-  if (existingFaqCount === 0) {
-    await prisma.faq.createMany({ data: INITIAL_FAQS });
+  const existingFaqs = await prisma.faq.findMany({ select: { questionEn: true } });
+  const existingFaqSet = new Set(existingFaqs.map((f) => f.questionEn));
+  const missingFaqs = INITIAL_FAQS.filter((f) => !existingFaqSet.has(f.questionEn));
+  if (missingFaqs.length > 0) {
+    await prisma.faq.createMany({ data: missingFaqs });
   }
 
   for (const content of INITIAL_CONTENTS) {
@@ -379,6 +432,10 @@ async function main() {
     where: { photoUrl: { startsWith: '/images/donors/' } },
     data: { photoUrl: null },
   });
+
+  if (process.env.SEED_SHOWCASE_DATA !== 'false') {
+    await seedShowcaseData(prisma);
+  }
 }
 
 main()

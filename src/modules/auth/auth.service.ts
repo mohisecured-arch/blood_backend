@@ -18,7 +18,13 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { maskPhone, normalizeBangladeshPhone } from '../../common/utils/phone.util';
 import { ConfigurableNotificationProviders } from '../notifications/providers/configurable-providers.service';
-import { AdminLoginDto, RequestOtpDto, VerifyOtpDto } from './dto/auth.dto';
+import {
+  AdminLoginDto,
+  ChangePasswordDto,
+  DonorLoginDto,
+  RequestOtpDto,
+  VerifyOtpDto,
+} from './dto/auth.dto';
 import { JwtPayload } from './jwt.strategy';
 
 export interface RequestMeta {
@@ -451,6 +457,109 @@ export class AuthService {
     return tokens;
   }
 
+  async donorLogin(dto: DonorLoginDto, meta: RequestMeta) {
+    const rawIdentifier = dto.identifier.trim();
+    const isEmail = rawIdentifier.includes('@');
+    let whereClause: { email?: string; phoneE164?: string };
+
+    if (isEmail) {
+      whereClause = { email: rawIdentifier.toLowerCase() };
+    } else {
+      try {
+        whereClause = { phoneE164: normalizeBangladeshPhone(rawIdentifier) };
+      } catch {
+        throw new UnauthorizedException('Invalid email/mobile number or password');
+      }
+    }
+
+    const user = await this.prisma.appUser.findUnique({
+      where: whereClause as any,
+      include: {
+        userRoles: { include: { role: true } },
+        donorProfile: { select: { id: true, isDeleted: true, displayName: true } },
+      },
+    });
+
+    if (!user || !user.passwordHash) {
+      await this.auditService.log({
+        action: 'DONOR_LOGIN_FAILED',
+        entityType: 'AppUser',
+        newData: { identifier: isEmail ? rawIdentifier.toLowerCase() : maskPhone(rawIdentifier) },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        correlationId: meta.correlationId,
+      });
+      throw new UnauthorizedException('Invalid email/mobile number or password');
+    }
+
+    const now = new Date();
+    if (user.isLocked && user.lockedUntil && user.lockedUntil > now) {
+      throw new ForbiddenException(
+        'Account is temporarily locked due to multiple failed login attempts',
+      );
+    }
+
+    if (!user.isActive || !user.donorProfile || user.donorProfile.isDeleted) {
+      throw new ForbiddenException('Donor account is inactive or unavailable');
+    }
+
+    const roles = user.userRoles.map((ur) => ur.role.name);
+    if (!roles.includes(RoleName.DONOR)) {
+      throw new ForbiddenException('Donor portal access denied');
+    }
+
+    const passwordValid = await argon2.verify(user.passwordHash, dto.password);
+    if (!passwordValid) {
+      const nextAttempts = user.failedLoginAttempts + 1;
+      const shouldLock = nextAttempts >= 8;
+      await this.prisma.appUser.update({
+        where: { id: user.id },
+        data: {
+          failedLoginAttempts: nextAttempts,
+          isLocked: shouldLock,
+          lockedUntil: shouldLock ? new Date(now.getTime() + 15 * 60 * 1000) : null,
+        },
+      });
+      throw new UnauthorizedException('Invalid email/mobile number or password');
+    }
+
+    await this.prisma.appUser.update({
+      where: { id: user.id },
+      data: {
+        failedLoginAttempts: 0,
+        isLocked: false,
+        lockedUntil: null,
+        lastLoginAt: now,
+      },
+    });
+
+    const tokens = await this.issueTokenPair(
+      {
+        id: user.id,
+        email: user.email,
+        phoneE164: user.phoneE164,
+        displayName: user.donorProfile.displayName || user.displayName,
+        preferredLocale: user.preferredLocale,
+        roles,
+        donorId: user.donorProfile.id,
+      },
+      meta,
+    );
+
+    await this.auditService.log({
+      actorUserId: user.id,
+      actorRole: RoleName.DONOR,
+      action: 'DONOR_PASSWORD_LOGIN_SUCCESS',
+      entityType: 'AppUser',
+      entityId: user.id,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      correlationId: meta.correlationId,
+    });
+
+    return tokens;
+  }
+
   async refreshTokens(rawRefreshToken: string | undefined, meta: RequestMeta) {
     if (!rawRefreshToken) {
       throw new UnauthorizedException('Refresh token is required');
@@ -526,6 +635,106 @@ export class AuthService {
     });
 
     return issued;
+  }
+
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    meta: RequestMeta,
+  ) {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException(
+        'New password and confirm password do not match',
+      );
+    }
+
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException(
+        'New password must be different from your current password',
+      );
+    }
+
+    const user = await this.prisma.appUser.findUnique({
+      where: { id: userId },
+      include: {
+        userRoles: { include: { role: true } },
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('User account not found or inactive');
+    }
+
+    const now = new Date();
+    if (user.isLocked && user.lockedUntil && user.lockedUntil > now) {
+      throw new ForbiddenException('Account is temporarily locked');
+    }
+
+    const roles = user.userRoles.map((ur) => ur.role.name);
+    const isAdmin =
+      roles.includes(RoleName.SUPER_ADMIN) || roles.includes(RoleName.ADMIN);
+    if (isAdmin && dto.newPassword.length < 8) {
+      throw new BadRequestException(
+        'Admin password must be at least 8 characters long',
+      );
+    }
+
+    if (!user.passwordHash) {
+      throw new BadRequestException(
+        'Password authentication is not configured for this account',
+      );
+    }
+
+    const currentValid = await argon2.verify(
+      user.passwordHash,
+      dto.currentPassword,
+    );
+    if (!currentValid) {
+      await this.auditService.log({
+        actorUserId: user.id,
+        actorRole: roles[0],
+        action: 'PASSWORD_CHANGE_FAILED',
+        entityType: 'AppUser',
+        entityId: user.id,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        correlationId: meta.correlationId,
+      });
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    const nextHash = await argon2.hash(dto.newPassword, {
+      type: argon2.argon2id,
+      memoryCost: 65536,
+      timeCost: 3,
+      parallelism: 1,
+    });
+
+    await this.prisma.appUser.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: nextHash,
+        failedLoginAttempts: 0,
+        isLocked: false,
+        lockedUntil: null,
+      },
+    });
+
+    await this.auditService.log({
+      actorUserId: user.id,
+      actorRole: roles[0],
+      action: 'USER_PASSWORD_CHANGED',
+      entityType: 'AppUser',
+      entityId: user.id,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      correlationId: meta.correlationId,
+    });
+
+    return {
+      changed: true,
+      message: 'Password updated successfully',
+    };
   }
 
   async logout(

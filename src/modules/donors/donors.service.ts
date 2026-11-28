@@ -16,6 +16,7 @@ import {
   Prisma,
   RoleName,
 } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { LocationsService } from '../locations/locations.service';
@@ -343,11 +344,25 @@ export class DonorsService {
       }
     }
 
-    const [bloodGroup, existingDonor, existingUser] = await Promise.all([
-      this.prisma.bloodGroup.findUnique({ where: { id: dto.bloodGroupId } }),
-      this.prisma.donor.findUnique({ where: { phoneE164 } }),
-      this.prisma.appUser.findUnique({ where: { phoneE164 } }),
-    ]);
+    const email = dto.email?.trim() ? dto.email.trim().toLowerCase() : null;
+    const passwordHash = dto.password?.trim()
+      ? await argon2.hash(dto.password.trim(), {
+          type: argon2.argon2id,
+          memoryCost: 16384,
+          timeCost: 2,
+          parallelism: 1,
+        })
+      : null;
+
+    const [bloodGroup, existingDonor, existingUser, existingEmailUser] =
+      await Promise.all([
+        this.prisma.bloodGroup.findUnique({ where: { id: dto.bloodGroupId } }),
+        this.prisma.donor.findUnique({ where: { phoneE164 } }),
+        this.prisma.appUser.findUnique({ where: { phoneE164 } }),
+        email
+          ? this.prisma.appUser.findUnique({ where: { email } })
+          : Promise.resolve(null),
+      ]);
 
     if (!bloodGroup || !bloodGroup.isActive) {
       throw new BadRequestException('Invalid blood group selection');
@@ -356,6 +371,12 @@ export class DonorsService {
     if (existingDonor || existingUser) {
       throw new ConflictException(
         'A donor with this mobile number is already registered',
+      );
+    }
+
+    if (existingEmailUser) {
+      throw new ConflictException(
+        'An account with this email address is already registered',
       );
     }
 
@@ -380,6 +401,8 @@ export class DonorsService {
       const user = await tx.appUser.create({
         data: {
           phoneE164,
+          email,
+          passwordHash,
           displayName,
           photoUrl,
           preferredLocale: 'bn',
