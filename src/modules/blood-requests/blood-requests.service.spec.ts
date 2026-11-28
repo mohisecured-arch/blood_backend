@@ -697,4 +697,100 @@ describe('BloodRequestsService & AdminService workflows', () => {
     expect(xlsx.filename).toMatch(/\.xlsx$/);
     expect(xlsx.buffer.byteLength).toBeGreaterThan(1000);
   });
+
+  it('filters eligible donors strictly (APPROVED, AVAILABLE, matching blood group, excluding already assigned) and blocks duplicate assignments', async () => {
+    const prisma: any = {
+      $transaction: jest.fn((fn: any) => fn(prisma)),
+      bloodRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'req-elig-1',
+          requestNumber: 'NBB-2026-ELIG1',
+          bloodGroupId: 'bg-oplus',
+          divisionId: 'div-1',
+          districtId: 'dist-1',
+          upazilaId: 'upz-1',
+          unionId: null,
+          hospitalName: 'Hospital',
+          addressDetails: null,
+          requiredAt: new Date(Date.now() + 3600_000),
+          assignedDonorId: null,
+          status: BloodRequestStatus.VERIFIED,
+          bloodGroup: { code: 'O+' },
+        }),
+      },
+      donorAssignment: {
+        findMany: jest.fn().mockResolvedValue([{ donorId: 'd-already' }]),
+        findFirst: jest.fn().mockResolvedValue({ id: 'assign-existing' }),
+      },
+      donor: {
+        count: jest.fn().mockResolvedValue(1),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'd-elig',
+            userId: 'u-elig',
+            fullName: 'Eligible Donor',
+            displayName: 'Eligible Donor',
+            phoneE164: '+8801711111111',
+            photoUrl: null,
+            gender: null,
+            availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
+            availabilityMode: 'ALWAYS',
+            availableWeekdays: [],
+            availableDates: [],
+            availableFromDate: null,
+            availableToDate: null,
+            availabilityNote: null,
+            lastDonationDate: null,
+            totalDonationsCount: 2,
+            localArea: 'Nurnagar',
+            divisionId: 'div-1',
+            districtId: 'dist-1',
+            upazilaId: 'upz-1',
+            unionId: null,
+            bloodGroupId: 'bg-oplus',
+            approvalStatus: DonorApprovalStatus.APPROVED,
+            bloodGroup: { id: 'bg-oplus', code: 'O+' },
+            district: { id: 'dist-1', nameEn: 'Satkhira', nameBn: 'সাতক্ষীরা' },
+            upazila: { id: 'upz-1', nameEn: 'Shyamnagar', nameBn: 'শ্যামনগর' },
+            union: null,
+          },
+        ]),
+      },
+    };
+
+    const adminService = new AdminService(
+      prisma,
+      { log: jest.fn() } as any,
+      { enqueueNotification: jest.fn() } as any,
+    );
+
+    const dropdown = await adminService.getEligibleDonorsDropdown('req-elig-1', {
+      search: 'Eligible',
+      page: 1,
+      limit: 10,
+    });
+
+    expect(dropdown.eligibleCount).toBe(1);
+    expect(dropdown.bloodGroupCode).toBe('O+');
+    expect(dropdown.items[0].photoUrl).toBeNull();
+    expect(prisma.donor.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          bloodGroupId: 'bg-oplus',
+          approvalStatus: DonorApprovalStatus.APPROVED,
+          availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
+          id: { notIn: ['d-already'] },
+        }),
+      }),
+    );
+
+    await expect(
+      adminService.assignDonorsToRequest(
+        'req-elig-1',
+        { donorIds: ['d-elig'] },
+        'admin-1',
+        RoleName.ADMIN,
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
 });

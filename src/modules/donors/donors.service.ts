@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   BloodRequestStatus,
@@ -19,6 +20,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { LocationsService } from '../locations/locations.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { StorageService } from '../storage/storage.service';
 import {
   computeDonorScheduleStatus,
   resolveDonorPhotoUrl,
@@ -47,14 +49,13 @@ export function sanitizePhotoUrl(raw?: string | null): string | null | undefined
   const trimmed = raw?.trim() ?? '';
   if (!trimmed) return null;
   if (
-    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed) ||
-    /^https?:\/\//i.test(trimmed) ||
-    trimmed.startsWith('/images/')
+    trimmed.startsWith('/api/v1/media/') ||
+    /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmed)
   ) {
     return trimmed;
   }
   throw new BadRequestException(
-    'Photo must be a valid JPEG, PNG, or WebP image (or HTTPS URL)',
+    'Direct base64 images are not stored in the database. Upload images via the profile photo upload endpoint.',
   );
 }
 
@@ -81,6 +82,8 @@ export class DonorsService {
     private readonly locationsService: LocationsService,
     private readonly auditService: AuditService,
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    private readonly storageService?: StorageService,
   ) {}
 
   async searchPublicDonors(query: SearchDonorsQueryDto) {
@@ -624,6 +627,107 @@ export class DonorsService {
     });
 
     return updated;
+  }
+
+  async uploadOwnPhoto(
+    userId: string,
+    file: { buffer: Buffer; originalname?: string; mimetype?: string } | undefined,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Please select a JPG, PNG, or WebP image file');
+    }
+    if (!this.storageService) {
+      throw new BadRequestException('Image storage service is unavailable');
+    }
+
+    const existing = await this.prisma.donor.findFirst({
+      where: { userId, isDeleted: false },
+    });
+    if (!existing) {
+      throw new NotFoundException('Donor profile not found');
+    }
+
+    const uploaded = await this.storageService.uploadDonorAvatar(existing.id, file);
+    const oldKey = existing.photoStorageKey;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const donor = await tx.donor.update({
+        where: { id: existing.id },
+        data: {
+          photoUrl: uploaded.url,
+          photoStorageKey: uploaded.key,
+        },
+        select: { id: true, photoUrl: true, photoStorageKey: true },
+      });
+
+      await tx.appUser.update({
+        where: { id: userId },
+        data: { photoUrl: uploaded.url },
+      });
+
+      await this.auditService.log(
+        {
+          actorUserId: userId,
+          actorRole: RoleName.DONOR,
+          action: 'DONOR_PROFILE_PHOTO_UPDATED',
+          entityType: 'Donor',
+          entityId: existing.id,
+          newData: {
+            storageProvider: uploaded.storageProvider,
+            photoStorageKey: uploaded.key,
+          },
+        },
+        tx,
+      );
+
+      return donor;
+    });
+
+    if (oldKey && oldKey !== uploaded.key) {
+      await this.storageService.deleteStoredObject(oldKey);
+    }
+
+    return {
+      photoUrl: updated.photoUrl,
+      storageProvider: uploaded.storageProvider,
+    };
+  }
+
+  async removeOwnPhoto(userId: string) {
+    const existing = await this.prisma.donor.findFirst({
+      where: { userId, isDeleted: false },
+    });
+    if (!existing) {
+      throw new NotFoundException('Donor profile not found');
+    }
+
+    const oldKey = existing.photoStorageKey;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.donor.update({
+        where: { id: existing.id },
+        data: { photoUrl: null, photoStorageKey: null },
+      });
+      await tx.appUser.update({
+        where: { id: userId },
+        data: { photoUrl: null },
+      });
+      await this.auditService.log(
+        {
+          actorUserId: userId,
+          actorRole: RoleName.DONOR,
+          action: 'DONOR_PROFILE_PHOTO_REMOVED',
+          entityType: 'Donor',
+          entityId: existing.id,
+        },
+        tx,
+      );
+    });
+
+    if (oldKey && this.storageService) {
+      await this.storageService.deleteStoredObject(oldKey);
+    }
+
+    return { removed: true, photoUrl: null };
   }
 
   async updateOwnAvailability(

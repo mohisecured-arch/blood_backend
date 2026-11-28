@@ -187,10 +187,19 @@ describe('Nurnagar Blood Bank API (Supertest)', () => {
       .get('/api/v1/admin/tracking')
       .expect(401);
     await request(app.getHttpServer())
+      .get('/api/v1/admin/blood-requests/00000000-0000-0000-0000-000000000001/eligible-donors')
+      .expect(401);
+    await request(app.getHttpServer())
       .get('/api/v1/admin/reports/operations')
       .expect(401);
     await request(app.getHttpServer())
       .get('/api/v1/donor/dashboard')
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/donor/profile/photo')
+      .expect(401);
+    await request(app.getHttpServer())
+      .delete('/api/v1/admin/donors/00000000-0000-0000-0000-000000000001/photo')
       .expect(401);
   });
 

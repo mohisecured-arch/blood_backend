@@ -111,7 +111,6 @@ export class ReportsService {
       coveredDistrictGroups,
       coveredUpazilaGroups,
       bloodGroupCountsRaw,
-      demoDonorCount,
     ] = await Promise.all([
       this.prisma.donor.count({
         where: { approvalStatus: DonorApprovalStatus.APPROVED, isDeleted: false },
@@ -153,13 +152,21 @@ export class ReportsService {
         },
         _count: { _all: true },
       }),
-      Promise.resolve(0),
     ]);
 
     const bloodGroups = await this.prisma.bloodGroup.findMany({
       orderBy: { sortOrder: 'asc' },
     });
-    const bgMap = new Map(bloodGroupCountsRaw.map((b) => [b.bloodGroupId, b._count._all]));
+    const bgMap = new Map(
+      bloodGroupCountsRaw.map((b) => [b.bloodGroupId, b._count._all]),
+    );
+    const bloodGroupCounts = bloodGroupCountsRaw.reduce<Record<string, number>>(
+      (acc, row) => {
+        acc[row.bloodGroupId] = row._count._all;
+        return acc;
+      },
+      {},
+    );
 
     return {
       approvedDonors,
@@ -169,7 +176,7 @@ export class ReportsService {
       fulfilledRequests,
       coveredDistricts: coveredDistrictGroups.length,
       coveredUpazilas: coveredUpazilaGroups.length,
-      hasDemoData: demoDonorCount > 0,
+      bloodGroupCounts,
       bloodGroupBreakdown: bloodGroups.map((bg) => ({
         id: bg.id,
         code: bg.code,

@@ -27,6 +27,7 @@ import { LocationsModule } from './modules/locations/locations.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { UsersModule } from './modules/users/users.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -100,6 +101,7 @@ import { PrismaModule } from './prisma/prisma.module';
         ]
       : []),
     PrismaModule,
+    StorageModule,
     AuditModule,
     AuthModule,
     UsersModule,

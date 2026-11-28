@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Param,
@@ -10,11 +11,15 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RoleName } from '@prisma/client';
 import { Request } from 'express';
+import { MAX_DONOR_PHOTO_BYTES } from '../storage/storage.service';
 import { Roles } from '../../common/decorators/auth.decorators';
 import {
   AuthenticatedUser,
@@ -72,6 +77,29 @@ export class DonorPortalController {
   ) {
     this.assertDonorId(user);
     return this.donorsService.updateOwnProfile(user.userId, dto);
+  }
+
+  @Post('profile/photo')
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload or replace authenticated donor own profile photo (JPG, PNG, WebP <= 2 MB)' })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_DONOR_PHOTO_BYTES },
+    }),
+  )
+  uploadProfilePhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    this.assertDonorId(user);
+    return this.donorsService.uploadOwnPhoto(user.userId, file);
+  }
+
+  @Delete('profile/photo')
+  @ApiOperation({ summary: 'Remove authenticated donor own profile photo' })
+  removeProfilePhoto(@CurrentUser() user: AuthenticatedUser) {
+    this.assertDonorId(user);
+    return this.donorsService.removeOwnPhoto(user.userId);
   }
 
   @Patch('availability')

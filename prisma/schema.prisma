@@ -284,6 +284,7 @@ model Donor {
   fullName           String                  @map("full_name") @db.VarChar(150)
   displayName        String                  @map("display_name") @db.VarChar(120)
   photoUrl           String?                 @map("photo_url") @db.Text
+  photoStorageKey    String?                 @map("photo_storage_key") @db.VarChar(300)
   phoneE164          String                  @unique @map("phone_e164") @db.VarChar(20)
   whatsappE164       String?                 @map("whatsapp_e164") @db.VarChar(20)
   bloodGroupId       String                  @map("blood_group_id") @db.Uuid

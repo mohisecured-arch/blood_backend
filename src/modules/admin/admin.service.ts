@@ -28,6 +28,7 @@ import { AuditService } from '../audit/audit.service';
 import { sanitizePhotoUrl } from '../donors/donors.service';
 import { LocationsService } from '../locations/locations.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { StorageService } from '../storage/storage.service';
 import { buildPaginationMeta } from '../../common/utils/pagination.dto';
 import {
   AdminAssignDonorDto,
@@ -52,6 +53,8 @@ export class AdminService {
     private readonly locationsService?: LocationsService,
     @Optional()
     private readonly configService?: ConfigService,
+    @Optional()
+    private readonly storageService?: StorageService,
   ) {}
 
   async listDonors(query: AdminDonorsQueryDto) {
@@ -210,7 +213,11 @@ export class AdminService {
       }
     }
 
-    const nextPhotoUrl = sanitizePhotoUrl(dto.photoUrl);
+    if (dto.photoUrl !== undefined) {
+      throw new BadRequestException(
+        'Admins cannot replace donor profile photos directly. Use the audited photo removal endpoint if moderation is required.',
+      );
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.donor.update({
@@ -232,7 +239,6 @@ export class AdminService {
           addressLine: dto.addressLine?.trim() || existing.addressLine,
           lastDonationDate,
           availabilityStatus: dto.availabilityStatus ?? existing.availabilityStatus,
-          photoUrl: nextPhotoUrl !== undefined ? nextPhotoUrl : existing.photoUrl,
         },
       });
 
@@ -266,6 +272,55 @@ export class AdminService {
     });
 
     return this.getDonorDetails(updated.id);
+  }
+
+  async removeDonorPhotoByAdmin(
+    donorId: string,
+    reason: string,
+    actorUserId: string,
+    actorRole: RoleName,
+  ) {
+    if (!reason?.trim() || reason.trim().length < 3) {
+      throw new BadRequestException(
+        'An audit reason (minimum 3 characters) is required when removing a donor photo',
+      );
+    }
+
+    const existing = await this.prisma.donor.findUnique({
+      where: { id: donorId },
+    });
+    if (!existing || existing.isDeleted) {
+      throw new NotFoundException('Donor not found');
+    }
+
+    const oldKey = existing.photoStorageKey;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.donor.update({
+        where: { id: donorId },
+        data: { photoUrl: null, photoStorageKey: null },
+      });
+      await tx.appUser.update({
+        where: { id: existing.userId },
+        data: { photoUrl: null },
+      });
+      await this.auditService.log(
+        {
+          actorUserId,
+          actorRole,
+          action: 'ADMIN_DONOR_PHOTO_REMOVED',
+          entityType: 'Donor',
+          entityId: donorId,
+          newData: { reason: reason.trim(), removedStorageKey: oldKey },
+        },
+        tx,
+      );
+    });
+
+    if (oldKey && this.storageService) {
+      await this.storageService.deleteStoredObject(oldKey);
+    }
+
+    return { removed: true, photoUrl: null };
   }
 
   async transitionDonorStatus(params: {
@@ -657,6 +712,143 @@ export class AdminService {
     };
   }
 
+  async getEligibleDonorsDropdown(
+    requestId: string,
+    params?: {
+      search?: string;
+      page?: number;
+      limit?: number;
+      areaScope?: string;
+    },
+  ) {
+    const req = await this.prisma.bloodRequest.findUnique({
+      where: { id: requestId },
+      select: {
+        id: true,
+        bloodGroupId: true,
+        divisionId: true,
+        districtId: true,
+        upazilaId: true,
+        unionId: true,
+        hospitalName: true,
+        addressDetails: true,
+        requiredAt: true,
+        assignedDonorId: true,
+        bloodGroup: { select: { code: true } },
+      },
+    });
+    if (!req) {
+      throw new NotFoundException('Blood request not found');
+    }
+
+    const activeAssignments = this.prisma.donorAssignment
+      ? await this.prisma.donorAssignment.findMany({
+          where: { bloodRequestId: requestId, isActive: true },
+          select: { donorId: true },
+        })
+      : [];
+    const excludedIds = [
+      ...new Set(
+        [
+          ...activeAssignments.map((a) => a.donorId),
+          ...(req.assignedDonorId ? [req.assignedDonorId] : []),
+        ].filter(Boolean),
+      ),
+    ];
+
+    const page = Math.max(1, params?.page ?? 1);
+    const limit = Math.min(50, Math.max(1, params?.limit ?? 15));
+
+    const where: Prisma.DonorWhereInput = {
+      bloodGroupId: req.bloodGroupId,
+      approvalStatus: DonorApprovalStatus.APPROVED,
+      availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
+      isDeleted: false,
+      ...(excludedIds.length > 0 ? { id: { notIn: excludedIds } } : {}),
+      ...(params?.areaScope === 'upazila'
+        ? { upazilaId: req.upazilaId }
+        : params?.areaScope === 'district'
+          ? { districtId: req.districtId }
+          : params?.areaScope === 'division'
+            ? { divisionId: req.divisionId }
+            : {}),
+    };
+
+    if (params?.search?.trim()) {
+      const q = params.search.trim();
+      where.OR = [
+        { fullName: { contains: q, mode: 'insensitive' } },
+        { displayName: { contains: q, mode: 'insensitive' } },
+        { phoneE164: { contains: q } },
+        { localArea: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
+    const selectFields = {
+      id: true,
+      fullName: true,
+      displayName: true,
+      phoneE164: true,
+      photoUrl: true,
+      gender: true,
+      availabilityStatus: true,
+      availabilityMode: true,
+      availableWeekdays: true,
+      availableDates: true,
+      availableFromDate: true,
+      availableToDate: true,
+      availabilityNote: true,
+      lastDonationDate: true,
+      totalDonationsCount: true,
+      localArea: true,
+      divisionId: true,
+      districtId: true,
+      upazilaId: true,
+      unionId: true,
+      bloodGroup: { select: { id: true, code: true } },
+      district: { select: { id: true, nameEn: true, nameBn: true } },
+      upazila: { select: { id: true, nameEn: true, nameBn: true } },
+      union: { select: { id: true, nameEn: true, nameBn: true } },
+    } satisfies Prisma.DonorSelect;
+
+    const [eligibleCount, candidates] = await Promise.all([
+      this.prisma.donor.count({ where }),
+      this.prisma.donor.findMany({
+        where,
+        take: 150,
+        orderBy: [{ totalDonationsCount: 'desc' }, { createdAt: 'desc' }],
+        select: selectFields,
+      }),
+    ]);
+
+    const cooldownCutoff = Date.now() - 120 * 24 * 60 * 60 * 1000;
+    const targetDate = req.requiredAt > new Date() ? req.requiredAt : new Date();
+
+    const sorted = candidates
+      .map((d) => {
+        const schedule = computeDonorScheduleStatus(d, targetDate);
+        const isEligibleByDate =
+          !d.lastDonationDate || d.lastDonationDate.getTime() <= cooldownCutoff;
+        const proximity = computeNearestDonorScore(d, req, schedule, isEligibleByDate);
+        return {
+          ...d,
+          photoUrl: resolveDonorPhotoUrl(d),
+          schedule,
+          isEligibleByDate,
+          ...proximity,
+        };
+      })
+      .sort((a, b) => b.score - a.score || b.totalDonationsCount - a.totalDonationsCount);
+
+    const start = (page - 1) * limit;
+    return {
+      bloodGroupCode: req.bloodGroup?.code ?? '',
+      eligibleCount,
+      items: sorted.slice(start, start + limit),
+      meta: buildPaginationMeta(page, limit, eligibleCount),
+    };
+  }
+
   async getMatchingDonorsForRequest(
     requestId: string,
     params?: { search?: string; onlyAvailable?: boolean; areaScope?: string },
@@ -679,13 +871,20 @@ export class AdminService {
       throw new NotFoundException('Blood request not found');
     }
 
+    const activeAssignments = this.prisma.donorAssignment
+      ? await this.prisma.donorAssignment.findMany({
+          where: { bloodRequestId: requestId, isActive: true },
+          select: { donorId: true },
+        })
+      : [];
+    const excludedIds = activeAssignments.map((a) => a.donorId);
+
     const where: Prisma.DonorWhereInput = {
       bloodGroupId: req.bloodGroupId,
       approvalStatus: DonorApprovalStatus.APPROVED,
+      availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
       isDeleted: false,
-      ...(params?.onlyAvailable
-        ? { availabilityStatus: DonorAvailabilityStatus.AVAILABLE }
-        : {}),
+      ...(excludedIds.length > 0 ? { id: { notIn: excludedIds } } : {}),
       ...(params?.areaScope === 'upazila'
         ? { upazilaId: req.upazilaId }
         : params?.areaScope === 'district'
@@ -916,6 +1115,7 @@ export class AdminService {
       where: {
         id: { in: uniqueDonorIds },
         approvalStatus: DonorApprovalStatus.APPROVED,
+        availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
         isDeleted: false,
       },
       select: {
@@ -925,17 +1125,29 @@ export class AdminService {
         displayName: true,
         phoneE164: true,
         bloodGroupId: true,
+        approvalStatus: true,
+        availabilityStatus: true,
       },
     });
 
     if (donors.length !== uniqueDonorIds.length) {
-      throw new NotFoundException('One or more selected approved donors were not found');
+      throw new BadRequestException(
+        'One or more selected donors are not eligible (must be approved, available, and active)',
+      );
     }
 
     for (const donor of donors) {
       if (donor.bloodGroupId !== req.bloodGroupId) {
         throw new BadRequestException(
           `Donor ${donor.fullName} blood group does not match the blood request`,
+        );
+      }
+      if (
+        donor.availabilityStatus &&
+        donor.availabilityStatus !== DonorAvailabilityStatus.AVAILABLE
+      ) {
+        throw new BadRequestException(
+          `Donor ${donor.fullName} is currently unavailable and cannot be assigned`,
         );
       }
     }
@@ -965,7 +1177,13 @@ export class AdminService {
             })
           : null;
 
-        if (!existingActive && tx.donorAssignment) {
+        if (existingActive) {
+          throw new ConflictException(
+            `Donor ${donor.fullName} is already actively assigned to this blood request`,
+          );
+        }
+
+        if (tx.donorAssignment) {
           const assignment = await tx.donorAssignment.create({
             data: {
               bloodRequestId: req.id,
@@ -1159,6 +1377,7 @@ export class AdminService {
         where: {
           id: dto.replacementDonorId,
           approvalStatus: DonorApprovalStatus.APPROVED,
+          availabilityStatus: DonorAvailabilityStatus.AVAILABLE,
           isDeleted: false,
         },
         select: {
@@ -1171,7 +1390,9 @@ export class AdminService {
         },
       });
       if (!replacementDonor) {
-        throw new NotFoundException('Replacement approved donor not found');
+        throw new NotFoundException(
+          'Replacement donor must be approved, currently available, and active',
+        );
       }
       if (replacementDonor.bloodGroupId !== req.bloodGroupId) {
         throw new BadRequestException(

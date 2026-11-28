@@ -26,11 +26,10 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
-    "geo:import": "tsx prisma/seed-locations.ts",
-    "seed:demo": "tsx prisma/seed-demo-showcase.ts",
-    "demo:clean": "tsx prisma/seed-demo-showcase.ts --clean"
+    "geo:import": "tsx prisma/seed-locations.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
     "@nestjs/bullmq": "^11.0.4",
     "@nestjs/cli": "^11.0.6",
     "@nestjs/common": "^11.1.0",
@@ -47,6 +46,7 @@
     "@types/compression": "^1.7.5",
     "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.1",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.14.0",
     "@types/passport-jwt": "^4.0.1",
     "argon2": "^0.43.0",

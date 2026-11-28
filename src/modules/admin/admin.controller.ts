@@ -175,6 +175,21 @@ export class AdminController {
     });
   }
 
+  @Delete('donors/:id/photo')
+  @ApiOperation({ summary: 'Remove a donor profile photo with mandatory audit reason' })
+  removeDonorPhoto(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminRejectDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.removeDonorPhotoByAdmin(
+      id,
+      dto.reason,
+      user.userId,
+      user.roles[0],
+    );
+  }
+
   // --- Tracking & Assignments Overview ---
   @Get('tracking')
   @ApiOperation({ summary: 'List all blood requests with tracking KPIs and timeline summaries' })
@@ -205,6 +220,26 @@ export class AdminController {
   @ApiOperation({ summary: 'Get full blood request details and status history' })
   getBloodRequest(@Param('id', ParseUUIDPipe) id: string) {
     return this.adminService.getBloodRequestDetails(id);
+  }
+
+  @Get('blood-requests/:id/eligible-donors')
+  @ApiOperation({
+    summary:
+      'Searchable, paginated eligible donors for assignment dropdown (APPROVED, AVAILABLE, same blood group, excluding active assignments)',
+  })
+  getEligibleDonorsDropdown(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('areaScope') areaScope?: string,
+  ) {
+    return this.adminService.getEligibleDonorsDropdown(id, {
+      search,
+      page: page ? Math.max(1, Number(page) || 1) : 1,
+      limit: limit ? Math.min(50, Math.max(1, Number(limit) || 15)) : 15,
+      areaScope,
+    });
   }
 
   @Get('blood-requests/:id/matching-donors')
