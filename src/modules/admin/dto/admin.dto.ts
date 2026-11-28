@@ -3,6 +3,8 @@ import {
   BloodRequestStatus,
   CampaignStatus,
   DonorApprovalStatus,
+  DonorAvailabilityStatus,
+  Gender,
   RoleName,
 } from '@prisma/client';
 import { Type } from 'class-transformer';
@@ -57,6 +59,102 @@ export class AdminDecisionDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+
+  @ApiPropertyOptional({ description: 'Optional donor ID matched and selected during approval/dispatch' })
+  @IsOptional()
+  @IsUUID()
+  assignedDonorId?: string;
+}
+
+export class AdminUpdateDonorDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(150)
+  fullName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  displayName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  whatsappNumber?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  bloodGroupId?: string;
+
+  @ApiPropertyOptional({ enum: Gender })
+  @IsOptional()
+  @IsEnum(Gender)
+  gender?: Gender;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  divisionId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  districtId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  upazilaId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  unionId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  localArea?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  addressLine?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  lastDonationDate?: string;
+
+  @ApiPropertyOptional({ enum: DonorAvailabilityStatus })
+  @IsOptional()
+  @IsEnum(DonorAvailabilityStatus)
+  availabilityStatus?: DonorAvailabilityStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(350000)
+  photoUrl?: string;
 }
 
 export class AdminRejectDto {
@@ -305,6 +403,89 @@ export class AdminUpdateUserStatusDto {
   @Type(() => Boolean)
   @IsBoolean()
   isActive!: boolean;
+}
+
+export class AdminUpdateUserDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(150)
+  displayName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @ApiPropertyOptional({ enum: [RoleName.ADMIN, RoleName.SUPER_ADMIN] })
+  @IsOptional()
+  @IsEnum(RoleName)
+  role?: RoleName;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  isActive?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(100)
+  password?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(350000)
+  photoUrl?: string;
+}
+
+export class AdminUpdateSelfProfileDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(150)
+  displayName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  preferredLocale?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(100)
+  password?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(350000)
+  photoUrl?: string;
 }
 
 export class AdminUpdateSettingDto {

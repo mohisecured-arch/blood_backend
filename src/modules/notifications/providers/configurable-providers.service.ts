@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as nodemailer from 'nodemailer';
 import {
   EmailProvider,
   NotificationDispatchPayload,
@@ -97,17 +98,62 @@ export class ConfigurableNotificationProviders
   async sendEmail(
     payload: NotificationDispatchPayload,
   ): Promise<NotificationDispatchResult> {
-    const smtpHost = this.configService.get<string>('SMTP_HOST', '');
-    if (!smtpHost) {
-      this.logger.warn(
-        `Email skipped for notificationId=${payload.notificationId}: SMTP_HOST not configured`,
+    const smtpHost = this.configService.get<string>('SMTP_HOST', '').trim();
+    const smtpPort = Number(this.configService.get<string>('SMTP_PORT', '587'));
+    const smtpUser = this.configService.get<string>('SMTP_USER', '').trim();
+    const smtpPass = this.configService.get<string>('SMTP_PASS', '').trim();
+    const smtpFrom =
+      this.configService.get<string>('SMTP_FROM', '').trim() ||
+      smtpUser ||
+      'noreply@nurnagarbloodbank.org';
+    const resendKey = this.configService.get<string>('RESEND_API_KEY', '').trim();
+
+    if (smtpHost) {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: Number.isFinite(smtpPort) ? smtpPort : 587,
+        secure: smtpPort === 465 || this.configService.get<string>('SMTP_SECURE', 'false') === 'true',
+        auth: smtpUser ? { user: smtpUser, pass: smtpPass } : undefined,
+      });
+
+      const info = await transporter.sendMail({
+        from: smtpFrom,
+        to: payload.to,
+        subject: payload.subject || 'Nurnagar Blood Bank Alert',
+        text: payload.message,
+      });
+
+      this.logger.log(
+        `Email sent via SMTP (${smtpHost}) to ${payload.to}, messageId=${info.messageId}`,
       );
-      return { providerMessageId: `email-skipped-${Date.now()}` };
+      return { providerMessageId: info.messageId || `smtp-${Date.now()}` };
     }
 
-    this.logger.log(
-      `Email queued via configured SMTP host for notificationId=${payload.notificationId}`,
+    if (resendKey) {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${resendKey}`,
+        },
+        body: JSON.stringify({
+          from: smtpFrom,
+          to: [payload.to],
+          subject: payload.subject || 'Nurnagar Blood Bank Alert',
+          text: payload.message,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`Resend API error ${res.status}: ${body}`);
+      }
+      const data = (await res.json()) as { id?: string };
+      return { providerMessageId: data.id || `resend-${Date.now()}` };
+    }
+
+    this.logger.warn(
+      `Email queued without active SMTP_HOST/RESEND_API_KEY for notificationId=${payload.notificationId} to=${payload.to}`,
     );
-    return { providerMessageId: `email-${Date.now()}` };
+    return { providerMessageId: `email-logged-${Date.now()}` };
   }
 }

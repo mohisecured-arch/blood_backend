@@ -100,10 +100,11 @@ export class CreateBloodRequestDto {
   @IsBoolean()
   publicationConsent!: boolean;
 
-  @ApiProperty()
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
   @Type(() => Boolean)
   @IsBoolean()
-  contactSharingConsent!: boolean;
+  contactSharingConsent?: boolean;
 }
 
 export class UrgentBloodRequestsQueryDto extends PaginationQueryDto {

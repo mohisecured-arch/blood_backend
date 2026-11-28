@@ -3,13 +3,20 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
-import { BloodRequestStatus, Prisma } from '@prisma/client';
+import { Cron } from '@nestjs/schedule';
+import {
+  BloodRequestStatus,
+  NotificationChannel,
+  Prisma,
+  RoleName,
+} from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { LocationsService } from '../locations/locations.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   buildTelUrl,
   buildWhatsAppClickToChatUrl,
@@ -29,6 +36,8 @@ export class BloodRequestsService {
     private readonly prisma: PrismaService,
     private readonly locationsService: LocationsService,
     private readonly auditService: AuditService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private generateRequestNumber(): string {
@@ -103,7 +112,7 @@ export class BloodRequestsService {
           urgencyLevel: dto.urgencyLevel,
           description: dto.description?.trim() || null,
           publicationConsent: dto.publicationConsent,
-          contactSharingConsent: dto.contactSharingConsent,
+          contactSharingConsent: true,
           status: BloodRequestStatus.PENDING,
         },
       });
@@ -139,6 +148,19 @@ export class BloodRequestsService {
       return req;
     });
 
+    await this.notifyAdminOnNewRequest({
+      requestNumber: created.requestNumber,
+      patientName: created.patientName,
+      contactPersonName: created.contactPersonName,
+      contactPhone: contactPhoneE164,
+      bloodGroupCode: bloodGroup.code,
+      unitsNeeded: created.unitsNeeded,
+      hospitalName: created.hospitalName,
+      urgencyLevel: created.urgencyLevel,
+      districtId: dto.districtId,
+      upazilaId: dto.upazilaId,
+    });
+
     return {
       id: created.id,
       requestNumber: created.requestNumber,
@@ -147,6 +169,98 @@ export class BloodRequestsService {
       message:
         'Blood request submitted successfully. It will be published after admin verification.',
     };
+  }
+
+  private async notifyAdminOnNewRequest(params: {
+    requestNumber: string;
+    patientName: string;
+    contactPersonName: string;
+    contactPhone: string;
+    bloodGroupCode: string;
+    unitsNeeded: number;
+    hospitalName: string;
+    urgencyLevel: string;
+    districtId: string;
+    upazilaId: string;
+  }) {
+    if (!this.notificationsService) return;
+    try {
+      const setting = await this.prisma.systemSetting?.findUnique({
+        where: { key: 'admin_notification_email' },
+      });
+      const settingVal = setting?.valueJson as {
+        email?: string;
+        enabled?: boolean;
+      } | null;
+
+      if (settingVal?.enabled === false) return;
+
+      let recipients: string[] = [];
+      if (settingVal?.email?.trim()) {
+        recipients = settingVal.email
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      } else if (this.prisma.appUser?.findMany) {
+        const admins = await this.prisma.appUser.findMany({
+          where: {
+            isActive: true,
+            email: { not: null },
+            userRoles: {
+              some: {
+                role: { name: { in: [RoleName.SUPER_ADMIN, RoleName.ADMIN] } },
+              },
+            },
+          },
+          select: { email: true },
+          take: 5,
+        });
+        recipients = admins
+          .map((a) => a.email)
+          .filter((e): e is string => Boolean(e));
+      }
+
+      if (recipients.length === 0) return;
+
+      let locationLabel = 'Bangladesh';
+      if (this.prisma.location?.findMany) {
+        const locs = await this.prisma.location.findMany({
+          where: { id: { in: [params.upazilaId, params.districtId] } },
+          select: { id: true, nameEn: true },
+        });
+        const upz = locs.find((l) => l.id === params.upazilaId)?.nameEn;
+        const dist = locs.find((l) => l.id === params.districtId)?.nameEn;
+        locationLabel = [upz, dist].filter(Boolean).join(', ') || 'Bangladesh';
+      }
+
+      await Promise.all(
+        recipients.map((email) =>
+          this.notificationsService!.enqueueNotification({
+            recipientEmail: email,
+            channel: NotificationChannel.EMAIL,
+            templateKey: 'ADMIN_NEW_BLOOD_REQUEST',
+            locale: 'en',
+            vars: {
+              requestNumber: params.requestNumber,
+              patientName: params.patientName,
+              contactPersonName: params.contactPersonName,
+              contactPhone: params.contactPhone,
+              bloodGroup: params.bloodGroupCode,
+              unitsNeeded: params.unitsNeeded,
+              hospital: params.hospitalName,
+              urgencyLevel: params.urgencyLevel,
+              location: locationLabel,
+            },
+          }),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Admin blood-request email notification failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   private mapPublicRequest(req: {
@@ -173,7 +287,7 @@ export class BloodRequestsService {
     upazila: { id: string; nameEn: string; nameBn: string };
     union: { id: string; nameEn: string; nameBn: string } | null;
   }) {
-    const canShare = req.contactSharingConsent;
+    const canShare = true;
     const waNumber = req.contactWhatsappE164 || req.contactPhoneE164;
     const prefilledBn = `আসসালামু আলাইকুম, নুরনগর ব্লাড ব্যাংকের ${req.requestNumber} নং রক্তের আবেদনের (${req.bloodGroup.code}, ${req.hospitalName}) বিষয়ে যোগাযোগ করছি।`;
 
@@ -202,12 +316,10 @@ export class BloodRequestsService {
         allowContact: canShare,
       },
       contactActions: {
-        phoneNumber: canShare ? req.contactPhoneE164 : null,
-        telUrl: canShare ? buildTelUrl(req.contactPhoneE164) : null,
-        whatsappUrl: canShare
-          ? buildWhatsAppClickToChatUrl(waNumber, prefilledBn)
-          : null,
-        prefilledMessageBn: canShare ? prefilledBn : null,
+        phoneNumber: req.contactPhoneE164,
+        telUrl: buildTelUrl(req.contactPhoneE164),
+        whatsappUrl: buildWhatsAppClickToChatUrl(waNumber, prefilledBn),
+        prefilledMessageBn: prefilledBn,
       },
     };
   }

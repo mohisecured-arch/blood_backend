@@ -154,6 +154,12 @@ export class RegisterDonorDto {
   @Type(() => Boolean)
   @IsBoolean()
   acceptedTerms!: boolean;
+
+  @ApiPropertyOptional({ description: 'Optional resized base64 image data URL or HTTPS image URL' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(350000)
+  photoUrl?: string;
 }
 
 export class UpdateDonorProfileDto {
@@ -229,6 +235,12 @@ export class UpdateDonorProfileDto {
   @IsString()
   @MaxLength(500)
   correctionNote?: string;
+
+  @ApiPropertyOptional({ description: 'Optional resized base64 image data URL or HTTPS image URL (empty string clears photo)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(350000)
+  photoUrl?: string;
 }
 
 export class UpdateDonorAvailabilityDto {

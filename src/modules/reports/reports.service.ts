@@ -88,9 +88,8 @@ export class ReportsService {
       coveredUpazilas: coveredUpazilaGroups.length,
       bloodGroupCounts,
       isDemoEnvironment:
-        demoDonorCount > 0 ||
-        (process.env.NODE_ENV !== 'production' &&
-          process.env.SEED_DEMO_DATA === 'true'),
+        process.env.NODE_ENV !== 'production' &&
+        process.env.SEED_DEMO_DATA === 'true',
       computedAt: now.toISOString(),
     };
   }
@@ -244,19 +243,23 @@ export class ReportsService {
     actorUserId: string,
   ) {
     const existing = await this.prisma.systemSetting.findUnique({ where: { key } });
-    if (!existing) {
-      throw new NotFoundException(`Setting '${key}' not found`);
-    }
-    const updated = await this.prisma.systemSetting.update({
+    const updated = await this.prisma.systemSetting.upsert({
       where: { key },
-      data: { valueJson, updatedById: actorUserId },
+      update: { valueJson, updatedById: actorUserId },
+      create: {
+        key,
+        valueJson,
+        description: `Admin configured setting: ${key}`,
+        isPublic: false,
+        updatedById: actorUserId,
+      },
     });
     await this.auditService.log({
       actorUserId,
       action: 'SYSTEM_SETTING_UPDATED',
       entityType: 'SystemSetting',
       entityId: updated.id,
-      previousData: existing.valueJson,
+      previousData: existing?.valueJson ?? null,
       newData: valueJson,
     });
     return updated;

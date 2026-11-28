@@ -32,6 +32,22 @@ import {
 
 const DONATION_COOLDOWN_DAYS = 120;
 
+export function sanitizePhotoUrl(raw?: string | null): string | null | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return null;
+  if (
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed) ||
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith('/images/')
+  ) {
+    return trimmed;
+  }
+  throw new BadRequestException(
+    'Photo must be a valid JPEG, PNG, or WebP image (or HTTPS URL)',
+  );
+}
+
 function computeEligibility(lastDonationDate: Date | null): {
   isEligibleByDate: boolean;
   nextEligibleDate: string | null;
@@ -95,6 +111,7 @@ export class DonorsService {
         select: {
           id: true,
           displayName: true,
+          photoUrl: true,
           availabilityStatus: true,
           lastDonationDate: true,
           totalDonationsCount: true,
@@ -136,6 +153,7 @@ export class DonorsService {
       return {
         id: d.id,
         displayName: d.displayName,
+        photoUrl: d.photoUrl ?? null,
         bloodGroup: d.bloodGroup,
         availabilityStatus: d.availabilityStatus,
         lastDonationDate: d.lastDonationDate,
@@ -171,6 +189,7 @@ export class DonorsService {
       select: {
         id: true,
         displayName: true,
+        photoUrl: true,
         phoneE164: true,
         whatsappE164: true,
         availabilityStatus: true,
@@ -209,6 +228,7 @@ export class DonorsService {
     return {
       id: donor.id,
       displayName: donor.displayName,
+      photoUrl: donor.photoUrl ?? null,
       bloodGroup: donor.bloodGroup,
       availabilityStatus: donor.availabilityStatus,
       lastDonationDate: donor.lastDonationDate,
@@ -306,12 +326,14 @@ export class DonorsService {
       0,
       120,
     );
+    const photoUrl = sanitizePhotoUrl(dto.photoUrl) ?? null;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const user = await tx.appUser.create({
         data: {
           phoneE164,
           displayName,
+          photoUrl,
           preferredLocale: 'bn',
           isActive: true,
           userRoles: {
@@ -325,6 +347,7 @@ export class DonorsService {
           userId: user.id,
           fullName: dto.fullName.trim(),
           displayName,
+          photoUrl,
           phoneE164,
           whatsappE164,
           bloodGroupId: dto.bloodGroupId,
@@ -485,6 +508,7 @@ export class DonorsService {
       sensitiveChange && existing.approvalStatus === DonorApprovalStatus.APPROVED
         ? DonorApprovalStatus.PENDING
         : existing.approvalStatus;
+    const nextPhotoUrl = sanitizePhotoUrl(dto.photoUrl);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const donor = await tx.donor.update({
@@ -492,6 +516,7 @@ export class DonorsService {
         data: {
           fullName: dto.fullName?.trim() ?? existing.fullName,
           displayName: dto.displayName?.trim() ?? existing.displayName,
+          photoUrl: nextPhotoUrl !== undefined ? nextPhotoUrl : existing.photoUrl,
           whatsappE164,
           bloodGroupId: dto.bloodGroupId ?? existing.bloodGroupId,
           gender: dto.gender ?? existing.gender,

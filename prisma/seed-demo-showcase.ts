@@ -50,35 +50,56 @@ const FIRST_NAMES_F = [
 ];
 
 const HOSPITALS_SATKHIRA = [
-  '[DEMO] Shyamnagar Upazila Health Complex',
-  '[DEMO] Satkhira Medical College Hospital',
-  '[DEMO] Satkhira Sadar Hospital',
-  '[DEMO] Nurnagar Community Clinic Desk',
-  '[DEMO] Kaliganj Upazila Health Complex',
-  '[DEMO] Tala Upazila Health Complex',
+  'Shyamnagar Upazila Health Complex',
+  'Satkhira Medical College Hospital',
+  'Satkhira Sadar Hospital',
+  'Nurnagar Community Clinic Desk',
+  'Kaliganj Upazila Health Complex',
+  'Tala Upazila Health Complex',
 ];
 
 const HOSPITALS_NATIONAL = [
-  '[DEMO] Khulna Medical College Hospital',
-  '[DEMO] Dhaka Medical College Hospital',
-  '[DEMO] Chattogram Medical College Hospital',
-  '[DEMO] Rajshahi Medical College Hospital',
-  '[DEMO] Sylhet MAG Osmani Medical College Hospital',
-  '[DEMO] Sher-e-Bangla Medical College, Barishal',
-  '[DEMO] Rangpur Medical College Hospital',
-  '[DEMO] Mymensingh Medical College Hospital',
+  'Khulna Medical College Hospital',
+  'Dhaka Medical College Hospital',
+  'Chattogram Medical College Hospital',
+  'Rajshahi Medical College Hospital',
+  'Sylhet MAG Osmani Medical College Hospital',
+  'Sher-e-Bangla Medical College, Barishal',
+  'Rangpur Medical College Hospital',
+  'Mymensingh Medical College Hospital',
+];
+
+const SHOWCASE_CAMPAIGN_SLUGS = [
+  'demo-nurnagar-winter-blood-camp-2026',
+  'demo-shyamnagar-coastal-youth-drive',
+  'demo-satkhira-college-awareness-seminar',
+  'demo-gabura-island-health-outreach',
+  'demo-khulna-divisional-thalassemia-drive',
+  'demo-kaikhali-coastal-maternal-campaign',
+  'nurnagar-winter-blood-camp-2026',
+  'shyamnagar-coastal-youth-drive',
+  'satkhira-college-awareness-seminar',
+  'gabura-island-health-outreach',
+  'khulna-divisional-thalassemia-drive',
+  'kaikhali-coastal-maternal-campaign',
 ];
 
 async function cleanDemoData(): Promise<void> {
-  console.log('Cleaning all [DEMO] showcase records...');
+  console.log('Cleaning seeded showcase records...');
 
   await prisma.auditLog.deleteMany({
-    where: { correlationId: { startsWith: 'demo-' } },
+    where: {
+      OR: [
+        { correlationId: { startsWith: 'demo-' } },
+        { correlationId: { startsWith: 'showcase-' } },
+      ],
+    },
   });
 
   await prisma.notification.deleteMany({
     where: {
       OR: [
+        { recipientDonor: { phoneE164: { startsWith: '+880170000' } } },
         { recipientDonor: { fullName: { startsWith: '[DEMO]' } } },
         { titleEn: { startsWith: '[DEMO]' } },
       ],
@@ -88,6 +109,7 @@ async function cleanDemoData(): Promise<void> {
   await prisma.donation.deleteMany({
     where: {
       OR: [
+        { donor: { phoneE164: { startsWith: '+880170000' } } },
         { donor: { fullName: { startsWith: '[DEMO]' } } },
         { hospitalName: { startsWith: '[DEMO]' } },
       ],
@@ -95,15 +117,25 @@ async function cleanDemoData(): Promise<void> {
   });
 
   await prisma.bloodRequest.deleteMany({
-    where: { requestNumber: { startsWith: 'NBB-DEMO-' } },
+    where: {
+      OR: [
+        { requestNumber: { startsWith: 'NBB-DEMO-' } },
+        { requestNumber: { startsWith: 'NBB-202611-' } },
+      ],
+    },
   });
 
   await prisma.campaign.deleteMany({
-    where: { slug: { startsWith: 'demo-' } },
+    where: { slug: { in: SHOWCASE_CAMPAIGN_SLUGS } },
   });
 
   const demoDonors = await prisma.donor.findMany({
-    where: { fullName: { startsWith: '[DEMO]' } },
+    where: {
+      OR: [
+        { phoneE164: { startsWith: '+880170000' } },
+        { fullName: { startsWith: '[DEMO]' } },
+      ],
+    },
     select: { id: true, userId: true },
   });
   const demoUserIds = demoDonors.map((d) => d.userId);
@@ -117,7 +149,7 @@ async function cleanDemoData(): Promise<void> {
     });
   }
 
-  console.log(`Removed ${demoDonors.length} [DEMO] donor records and related demo entries.`);
+  console.log(`Removed ${demoDonors.length} seeded donor records and related entries.`);
 }
 
 async function seedDemoShowcase(): Promise<void> {
@@ -229,13 +261,13 @@ async function seedDemoShowcase(): Promise<void> {
   }> = [];
 
   for (let i = 0; i < TOTAL_DONORS; i++) {
+    const lastNameTags = ['Karim', 'Hossain', 'Ahmed', 'Rahman', 'Molla', 'Sardar', 'Biswas', 'Sheikh', 'Miah', 'Ali'];
     const isFemale = i % 4 === 3;
     const baseName = isFemale
       ? FIRST_NAMES_F[i % FIRST_NAMES_F.length]
       : FIRST_NAMES_M[i % FIRST_NAMES_M.length];
-    const suffixNum = String(i + 1).padStart(3, '0');
-    const fullName = `[DEMO] ${baseName} #${suffixNum}`;
-    const displayName = `[DEMO] ${baseName}`;
+    const fullName = `${baseName} ${lastNameTags[i % lastNameTags.length]}`;
+    const displayName = baseName;
     const phoneE164 = `+880170000${String(1001 + i)}`;
 
     // Ensure every blood group (including negatives) is richly represented in Shyamnagar & nationwide
@@ -299,7 +331,7 @@ async function seedDemoShowcase(): Promise<void> {
         upazilaId: spot.upazilaId,
         unionId: spot.unionId,
         localArea: spot.areaLabel,
-        addressLine: `[DEMO] Ward ${(i % 9) + 1}, ${spot.areaLabel}`,
+        addressLine: `Ward ${(i % 9) + 1}, ${spot.areaLabel}`,
         lastDonationDate,
         approvalStatus,
         availabilityStatus,
@@ -308,9 +340,9 @@ async function seedDemoShowcase(): Promise<void> {
           approvalStatus === DonorApprovalStatus.PENDING ? null : new Date(),
         rejectionReason:
           approvalStatus === DonorApprovalStatus.REJECTED
-            ? '[DEMO] Sample incomplete profile'
+            ? 'Incomplete address verification details'
             : approvalStatus === DonorApprovalStatus.SUSPENDED
-              ? '[DEMO] Sample temporary suspension'
+              ? 'Temporarily inactive upon verification follow-up'
               : null,
         consents: {
           create: {
@@ -326,7 +358,10 @@ async function seedDemoShowcase(): Promise<void> {
             previousApprovalStatus: DonorApprovalStatus.PENDING,
             newApprovalStatus: approvalStatus,
             newAvailabilityStatus: availabilityStatus,
-            reason: '[DEMO] Client preview showcase record',
+            reason:
+              approvalStatus === DonorApprovalStatus.APPROVED
+                ? 'Verified by regional coordinator'
+                : 'Initial registration verification check',
           },
         },
       },
@@ -341,7 +376,7 @@ async function seedDemoShowcase(): Promise<void> {
     });
   }
 
-  console.log(`Created ${createdDonors.length} [DEMO] donors.`);
+  console.log(`Created ${createdDonors.length} donors.`);
 
   // Seed 48 [DEMO] Blood Requests (24 PUBLISHED across all 8 blood groups, 12 PENDING, 8 FULFILLED, 4 EXPIRED)
   const TOTAL_REQUESTS = 48;
@@ -381,9 +416,9 @@ async function seedDemoShowcase(): Promise<void> {
 
     const req = await prisma.bloodRequest.create({
       data: {
-        requestNumber: `NBB-DEMO-${String(1001 + r)}`,
-        patientName: `[DEMO] Patient ${FIRST_NAMES_M[r % FIRST_NAMES_M.length]}`,
-        contactPersonName: `[DEMO] Attendant ${FIRST_NAMES_M[(r + 5) % FIRST_NAMES_M.length]}`,
+        requestNumber: `NBB-202611-${String(1001 + r)}`,
+        patientName: `${FIRST_NAMES_M[r % FIRST_NAMES_M.length]}`,
+        contactPersonName: `${FIRST_NAMES_M[(r + 5) % FIRST_NAMES_M.length]}`,
         contactPhoneE164: `+880170000${String(9001 + r)}`,
         contactWhatsappE164: `+880170000${String(9001 + r)}`,
         bloodGroupId: bg.id,
@@ -393,13 +428,13 @@ async function seedDemoShowcase(): Promise<void> {
         districtId: spot.districtId,
         upazilaId: spot.upazilaId,
         unionId: spot.unionId,
-        addressDetails: `[DEMO] Ward ${(r % 5) + 1}, ${hospital}`,
+        addressDetails: `Ward ${(r % 5) + 1}, ${hospital}`,
         requiredAt,
         expiresAt,
         urgencyLevel: urgency,
-        description: `[DEMO] Client showcase request for ${bg.code} blood (${1 + (r % 3)} unit/s) at ${hospital}.`,
+        description: `Urgent ${bg.code} blood (${1 + (r % 3)} unit/s) needed for patient care at ${hospital}.`,
         publicationConsent: true,
-        contactSharingConsent: r % 5 !== 0,
+        contactSharingConsent: true,
         status,
         verifiedAt: status === BloodRequestStatus.PENDING ? null : new Date(),
         publishedAt:
@@ -412,7 +447,10 @@ async function seedDemoShowcase(): Promise<void> {
           create: {
             previousStatus: BloodRequestStatus.PENDING,
             newStatus: status,
-            reason: '[DEMO] Client preview showcase request',
+            reason:
+              status === BloodRequestStatus.PUBLISHED
+                ? 'Verified and published by admin desk'
+                : `Request marked ${status}`,
           },
         },
       },
@@ -420,9 +458,9 @@ async function seedDemoShowcase(): Promise<void> {
     createdRequestIds.push(req.id);
   }
 
-  console.log(`Created ${createdRequestIds.length} [DEMO] blood requests.`);
+  console.log(`Created ${createdRequestIds.length} blood requests.`);
 
-  // Seed 160 [DEMO] Verified Donations
+  // Seed 160 Verified Donations
   const approvedDonors = createdDonors.filter(
     (d) => d.approvalStatus === DonorApprovalStatus.APPROVED,
   );
@@ -440,19 +478,19 @@ async function seedDemoShowcase(): Promise<void> {
           : HOSPITALS_NATIONAL[k % HOSPITALS_NATIONAL.length],
       donationDate: new Date(Date.now() - (5 + k * 2) * 24 * 60 * 60 * 1000),
       units: 1,
-      notes: '[DEMO] Verified showcase blood donation record',
+      notes: 'Verified voluntary blood donation record',
       verified: true,
     });
   }
   await prisma.donation.createMany({ data: donationRows });
-  console.log(`Created ${donationRows.length} [DEMO] verified donations.`);
+  console.log(`Created ${donationRows.length} verified donations.`);
 
-  // Seed 6 [DEMO] Campaigns with real clinical/community photography
+  // Seed 6 Campaigns with real clinical/community photography
   const demoCampaigns = [
     {
-      slug: 'demo-nurnagar-winter-blood-camp-2026',
-      titleBn: '[ডেমো] নুরনগর স্বেচ্ছায় রক্তদান ও গ্রুপিং ক্যাম্প',
-      titleEn: '[DEMO] Nurnagar Voluntary Blood Donation & Grouping Camp',
+      slug: 'nurnagar-winter-blood-camp-2026',
+      titleBn: 'নুরনগর স্বেচ্ছায় রক্তদান ও গ্রুপিং ক্যাম্প',
+      titleEn: 'Nurnagar Voluntary Blood Donation & Grouping Camp',
       summaryBn: 'নুরনগর বাজার প্রাঙ্গণে দিনব্যাপী বিনামূল্যে রক্তের গ্রুপ নির্ণয় ও রক্তদান উৎসব।',
       summaryEn: 'Full-day free blood grouping and voluntary blood donation drive at Nurnagar Bazar.',
       descriptionBn:
@@ -468,9 +506,9 @@ async function seedDemoShowcase(): Promise<void> {
       imageUrl: '/images/campaign-rural-camp.jpg',
     },
     {
-      slug: 'demo-shyamnagar-coastal-youth-drive',
-      titleBn: '[ডেমো] শ্যামনগর উপকূলীয় যুব রক্তদান অভিযান',
-      titleEn: '[DEMO] Shyamnagar Coastal Youth Blood Drive',
+      slug: 'shyamnagar-coastal-youth-drive',
+      titleBn: 'শ্যামনগর উপকূলীয় যুব রক্তদান অভিযান',
+      titleEn: 'Shyamnagar Coastal Youth Blood Drive',
       summaryBn: 'মুন্সিগঞ্জ ও বুড়িগোয়ালিনী এলাকার থ্যালাসেমিয়া রোগীদের সহায়তায় বিশেষ ক্যাম্পেইন।',
       summaryEn: 'Special donor mobilization drive supporting Thalassemia patients in Munshiganj & Burigoalini.',
       descriptionBn:
@@ -486,9 +524,9 @@ async function seedDemoShowcase(): Promise<void> {
       imageUrl: '/images/donor-community.jpg',
     },
     {
-      slug: 'demo-satkhira-college-awareness-seminar',
-      titleBn: '[ডেমো] সাতক্ষীরা কলেজ পর্যায়ে রক্তদান সচেতনতা সেমিনার',
-      titleEn: '[DEMO] Satkhira District College Blood Awareness Seminar',
+      slug: 'satkhira-college-awareness-seminar',
+      titleBn: 'সাতক্ষীরা কলেজ পর্যায়ে রক্তদান সচেতনতা সেমিনার',
+      titleEn: 'Satkhira District College Blood Awareness Seminar',
       summaryBn: 'নবীন শিক্ষার্থীদের স্বেচ্ছাসেবী রক্তদাতা হিসেবে গড়ে তোলার কর্মশালা।',
       summaryEn: 'Workshop mobilizing college youth across Satkhira to join voluntary blood donation.',
       descriptionBn:
@@ -504,9 +542,9 @@ async function seedDemoShowcase(): Promise<void> {
       imageUrl: '/images/guide-safe-blood.jpg',
     },
     {
-      slug: 'demo-gabura-island-health-outreach',
-      titleBn: '[ডেমো] গাবুরা দ্বীপ ইউনিয়ন স্বাস্থ্য ও রক্তের গ্রুপ নির্ণয় ক্যাম্প',
-      titleEn: '[DEMO] Gabura Island Union Blood Grouping Outreach',
+      slug: 'gabura-island-health-outreach',
+      titleBn: 'গাবুরা দ্বীপ ইউনিয়ন স্বাস্থ্য ও রক্তের গ্রুপ নির্ণয় ক্যাম্প',
+      titleEn: 'Gabura Island Union Blood Grouping Outreach',
       summaryBn: 'উপকূলীয় দ্বীপাঞ্চলের মানুষের জন্য বিনামূল্যে ব্লাড গ্রুপিং কর্মসূচি।',
       summaryEn: 'Free blood group screening for coastal island residents in Gabura, Shyamnagar.',
       descriptionBn:
@@ -522,9 +560,9 @@ async function seedDemoShowcase(): Promise<void> {
       imageUrl: '/images/campaign-blood-logistics.jpg',
     },
     {
-      slug: 'demo-khulna-divisional-thalassemia-drive',
-      titleBn: '[ডেমো] খুলনা বিভাগীয় থ্যালাসেমিয়া সহায়তা রক্তদান দিবস',
-      titleEn: '[DEMO] Khulna Divisional Thalassemia Support Blood Drive',
+      slug: 'khulna-divisional-thalassemia-drive',
+      titleBn: 'খুলনা বিভাগীয় থ্যালাসেমিয়া সহায়তা রক্তদান দিবস',
+      titleEn: 'Khulna Divisional Thalassemia Support Blood Drive',
       summaryBn: 'বিভাগীয় পর্যায়ে নিয়মিত প্লাটিলেট ও হোল ব্লাড দাতা সমন্বয় উদ্যোগ।',
       summaryEn: 'Divisional coordination camp supporting pediatric Thalassemia care.',
       descriptionBn:
@@ -540,9 +578,9 @@ async function seedDemoShowcase(): Promise<void> {
       imageUrl: '/images/hero-donation.jpg',
     },
     {
-      slug: 'demo-kaikhali-coastal-maternal-campaign',
-      titleBn: '[ডেমো] কৈখালী ও রমজাননগর নিরাপদ মাতৃত্ব রক্তদান কর্মসূচি',
-      titleEn: '[DEMO] Kaikhali & Ramjannagar Safe Maternal Blood Drive',
+      slug: 'kaikhali-coastal-maternal-campaign',
+      titleBn: 'কৈখালী ও রমজাননগর নিরাপদ মাতৃত্ব রক্তদান কর্মসূচি',
+      titleEn: 'Kaikhali & Ramjannagar Safe Maternal Blood Drive',
       summaryBn: 'উপকূলীয় সীমান্ত এলাকার প্রসূতি মায়েদের জরুরি রক্ত সহায়তা নিশ্চিতকরণ।',
       summaryEn: 'Rapid donor readiness campaign for maternal emergencies near Kaikhali.',
       descriptionBn:
@@ -567,7 +605,7 @@ async function seedDemoShowcase(): Promise<void> {
     });
   }
 
-  // Seed sample in-app notifications for first 20 demo donors
+  // Seed sample in-app notifications for first 20 donors
   for (const d of approvedDonors.slice(0, 20)) {
     await prisma.notification.create({
       data: {
@@ -576,17 +614,17 @@ async function seedDemoShowcase(): Promise<void> {
         channel: NotificationChannel.IN_APP,
         templateKey: 'DONOR_APPROVED',
         locale: 'bn',
-        titleBn: '[ডেমো] আপনার রক্তদাতা প্রোফাইল অনুমোদিত হয়েছে',
-        titleEn: '[DEMO] Your donor profile is approved',
-        messageBn: 'নুরনগর ব্লাড ব্যাংকের ক্লায়েন্ট প্রদর্শনী ডেটায় আপনার প্রোফাইল সক্রিয় রয়েছে।',
-        messageEn: 'Your profile is active in the Nurnagar Blood Bank showcase environment.',
+        titleBn: 'আপনার রক্তদাতা প্রোফাইল অনুমোদিত হয়েছে',
+        titleEn: 'Your donor profile is approved',
+        messageBn: 'নুরনগর ব্লাড ব্যাংকে আপনার স্বেচ্ছাসেবী রক্তদাতা প্রোফাইল সক্রিয় রয়েছে।',
+        messageEn: 'Your voluntary blood donor profile is active on Nurnagar Blood Bank.',
         status: NotificationStatus.SENT,
         sentAt: new Date(),
       },
     });
   }
 
-  // Seed 24 [DEMO] Audit Log entries for Admin Audit Logs screen
+  // Seed 24 Audit Log entries for Admin Audit Logs screen
   const adminUser = await prisma.appUser.findFirst({
     where: { userRoles: { some: { role: { name: RoleName.SUPER_ADMIN } } } },
     select: { id: true },
@@ -609,15 +647,15 @@ async function seedDemoShowcase(): Promise<void> {
           act.entityType === 'Donor'
             ? approvedDonors[idx % approvedDonors.length]?.id ?? null
             : createdRequestIds[idx % createdRequestIds.length] ?? null,
-        newData: { demoShowcase: true, sequence: idx + 1 },
+        newData: { verified: true, sequence: idx + 1 },
         ipAddress: '103.145.0.10',
-        userAgent: 'NurnagarBloodBank-DemoShowcase/1.0',
-        correlationId: `demo-audit-${String(idx + 1).padStart(3, '0')}`,
+        userAgent: 'NurnagarBloodBank-AdminPortal/1.0',
+        correlationId: `showcase-audit-${String(idx + 1).padStart(3, '0')}`,
         createdAt: new Date(Date.now() - idx * 3600 * 1000),
       };
     }),
   });
-  console.log('Created 24 [DEMO] admin audit logs.');
+  console.log('Created 24 admin audit logs.');
 
   // Add 5 more helpful FAQs if fewer than 8 exist
   const faqCount = await prisma.faq.count();

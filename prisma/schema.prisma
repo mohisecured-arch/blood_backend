@@ -145,6 +145,7 @@ model AppUser {
   email               String?   @unique @db.VarChar(255)
   passwordHash        String?   @map("password_hash") @db.VarChar(255)
   displayName         String    @map("display_name") @db.VarChar(150)
+  photoUrl            String?   @map("photo_url") @db.Text
   preferredLocale     String    @default("bn") @map("preferred_locale") @db.VarChar(5)
   isActive            Boolean   @default(true) @map("is_active")
   isLocked            Boolean   @default(false) @map("is_locked")
@@ -248,6 +249,7 @@ model Donor {
   userId             String                  @unique @map("user_id") @db.Uuid
   fullName           String                  @map("full_name") @db.VarChar(150)
   displayName        String                  @map("display_name") @db.VarChar(120)
+  photoUrl           String?                 @map("photo_url") @db.Text
   phoneE164          String                  @unique @map("phone_e164") @db.VarChar(20)
   whatsappE164       String?                 @map("whatsapp_e164") @db.VarChar(20)
   bloodGroupId       String                  @map("blood_group_id") @db.Uuid
@@ -284,6 +286,7 @@ model Donor {
   statusHistory DonorStatusHistory[]
   donations     Donation[]
   notifications Notification[]       @relation("NotificationDonor")
+  assignedRequests BloodRequest[]    @relation("RequestAssignedDonor")
 
   @@index([approvalStatus, availabilityStatus, bloodGroupId, districtId, upazilaId])
   @@index([approvalStatus, isDeleted, createdAt])
@@ -353,6 +356,7 @@ model BloodRequest {
   publicationConsent    Boolean            @default(false) @map("publication_consent")
   contactSharingConsent Boolean            @default(false) @map("contact_sharing_consent")
   status                BloodRequestStatus @default(PENDING)
+  assignedDonorId       String?            @map("assigned_donor_id") @db.Uuid
   verifiedById          String?            @map("verified_by_id") @db.Uuid
   verifiedAt            DateTime?          @map("verified_at") @db.Timestamptz(6)
   publishedAt           DateTime?          @map("published_at") @db.Timestamptz(6)
@@ -362,18 +366,20 @@ model BloodRequest {
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  bloodGroup BloodGroup @relation(fields: [bloodGroupId], references: [id], onDelete: Restrict)
-  division   Location   @relation("RequestDivision", fields: [divisionId], references: [id], onDelete: Restrict)
-  district   Location   @relation("RequestDistrict", fields: [districtId], references: [id], onDelete: Restrict)
-  upazila    Location   @relation("RequestUpazila", fields: [upazilaId], references: [id], onDelete: Restrict)
-  union      Location?  @relation("RequestUnion", fields: [unionId], references: [id], onDelete: SetNull)
-  verifiedBy AppUser?   @relation("RequestVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  bloodGroup    BloodGroup @relation(fields: [bloodGroupId], references: [id], onDelete: Restrict)
+  division      Location   @relation("RequestDivision", fields: [divisionId], references: [id], onDelete: Restrict)
+  district      Location   @relation("RequestDistrict", fields: [districtId], references: [id], onDelete: Restrict)
+  upazila       Location   @relation("RequestUpazila", fields: [upazilaId], references: [id], onDelete: Restrict)
+  union         Location?  @relation("RequestUnion", fields: [unionId], references: [id], onDelete: SetNull)
+  assignedDonor Donor?     @relation("RequestAssignedDonor", fields: [assignedDonorId], references: [id], onDelete: SetNull)
+  verifiedBy    AppUser?   @relation("RequestVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
 
   statusHistory BloodRequestStatusHistory[]
   donations     Donation[]
 
   @@index([status, expiresAt, urgencyLevel, requiredAt])
   @@index([bloodGroupId, districtId, upazilaId])
+  @@index([assignedDonorId])
   @@index([requestNumber])
   @@index([createdAt])
   @@map("blood_requests")

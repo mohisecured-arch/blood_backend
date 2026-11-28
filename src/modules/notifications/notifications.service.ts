@@ -1,12 +1,15 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NotificationChannel, NotificationStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
+import { isRedisConfigured } from '../../common/utils/redis-config.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   NOTIFICATION_QUEUE_NAME,
   NotificationJobData,
 } from './notifications.processor';
+import { ConfigurableNotificationProviders } from './providers/configurable-providers.service';
 import { renderNotificationTemplate } from './templates/notification-templates';
 
 export interface EnqueueNotificationInput {
@@ -28,6 +31,10 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     @InjectQueue(NOTIFICATION_QUEUE_NAME)
     private readonly notificationQueue: Queue<NotificationJobData>,
+    @Optional()
+    private readonly providers?: ConfigurableNotificationProviders,
+    @Optional()
+    private readonly configService?: ConfigService,
   ) {}
 
   async enqueueNotification(input: EnqueueNotificationInput) {
@@ -58,6 +65,44 @@ export class NotificationsService {
     });
 
     if (input.channel !== NotificationChannel.IN_APP) {
+      const dispatchDirectEmail = async () => {
+        if (!this.providers || !input.recipientEmail) return;
+        const loc = input.locale === 'en' ? 'en' : 'bn';
+        const res = await this.providers.sendEmail({
+          notificationId: notification.id,
+          to: input.recipientEmail,
+          subject: loc === 'en' ? rendered.titleEn : rendered.titleBn,
+          message: loc === 'en' ? rendered.messageEn : rendered.messageBn,
+        });
+        await this.prisma.notification.update({
+          where: { id: notification.id },
+          data: {
+            status: NotificationStatus.SENT,
+            providerMessageId: res.providerMessageId,
+            sentAt: new Date(),
+            errorMessage: null,
+          },
+        });
+      };
+
+      const redisReady = this.configService
+        ? isRedisConfigured(this.configService)
+        : Boolean(process.env.REDIS_URL?.trim() || process.env.REDIS_HOST?.trim());
+
+      if (!redisReady && input.channel === NotificationChannel.EMAIL) {
+        try {
+          await dispatchDirectEmail();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`Direct email dispatch failed (${notification.id}): ${msg}`);
+          await this.prisma.notification.update({
+            where: { id: notification.id },
+            data: { status: NotificationStatus.FAILED, errorMessage: msg.slice(0, 480) },
+          });
+        }
+        return notification;
+      }
+
       try {
         await this.notificationQueue.add(
           'dispatch',
@@ -79,6 +124,13 @@ export class NotificationsService {
             err instanceof Error ? err.message : String(err)
           }`,
         );
+        if (input.channel === NotificationChannel.EMAIL) {
+          try {
+            await dispatchDirectEmail();
+          } catch {
+            // logged above
+          }
+        }
       }
     }
 

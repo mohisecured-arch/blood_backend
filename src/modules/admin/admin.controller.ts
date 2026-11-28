@@ -47,7 +47,10 @@ import {
   AdminRejectDto,
   AdminRequestsQueryDto,
   AdminUpdateContentDto,
+  AdminUpdateDonorDto,
+  AdminUpdateSelfProfileDto,
   AdminUpdateSettingDto,
+  AdminUpdateUserDto,
   AdminUpdateUserStatusDto,
   AdminUpsertCampaignDto,
   AdminUpsertFaqDto,
@@ -96,6 +99,21 @@ export class AdminController {
   @ApiOperation({ summary: 'Get full donor details, consents, and status history' })
   getDonor(@Param('id', ParseUUIDPipe) id: string) {
     return this.adminService.getDonorDetails(id);
+  }
+
+  @Patch('donors/:id')
+  @ApiOperation({ summary: 'Edit donor profile information and photo' })
+  updateDonor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminUpdateDonorDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.adminService.updateDonorDetails(
+      id,
+      dto,
+      user.userId,
+      user.roles[0],
+    );
   }
 
   @Post('donors/:id/approve')
@@ -159,6 +177,19 @@ export class AdminController {
     return this.adminService.getBloodRequestDetails(id);
   }
 
+  @Get('blood-requests/:id/matching-donors')
+  @ApiOperation({ summary: 'List approved donors filtered by the request blood group' })
+  getMatchingDonors(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('search') search?: string,
+    @Query('onlyAvailable') onlyAvailable?: string,
+  ) {
+    return this.adminService.getMatchingDonorsForRequest(id, {
+      search,
+      onlyAvailable: onlyAvailable === 'true',
+    });
+  }
+
   @Post('blood-requests/:id/verify')
   @ApiOperation({ summary: 'Mark a blood request as VERIFIED' })
   verifyRequest(
@@ -172,6 +203,7 @@ export class AdminController {
       actorUserId: user.userId,
       actorRole: user.roles[0],
       reason: dto.reason,
+      assignedDonorId: dto.assignedDonorId,
     });
   }
 
@@ -188,6 +220,7 @@ export class AdminController {
       actorUserId: user.userId,
       actorRole: user.roles[0],
       reason: dto.reason,
+      assignedDonorId: dto.assignedDonorId,
     });
   }
 
@@ -204,6 +237,7 @@ export class AdminController {
       actorUserId: user.userId,
       actorRole: user.roles[0],
       reason: dto.reason,
+      assignedDonorId: dto.assignedDonorId,
     });
   }
 
@@ -401,7 +435,22 @@ export class AdminController {
     );
   }
 
-  // --- Admin Users (SUPER_ADMIN only) ---
+  // --- Admin Self Profile & Admin Users ---
+  @Get('profile')
+  @ApiOperation({ summary: 'Get current logged-in admin profile' })
+  getOwnAdminProfile(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getOwnProfile(user.userId);
+  }
+
+  @Put('profile')
+  @ApiOperation({ summary: 'Update current logged-in admin profile' })
+  updateOwnAdminProfile(
+    @Body() dto: AdminUpdateSelfProfileDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.updateOwnProfile(user.userId, dto);
+  }
+
   @Get('users')
   @Roles(RoleName.SUPER_ADMIN)
   @ApiOperation({ summary: 'List admin accounts (SUPER_ADMIN only)' })
@@ -417,6 +466,17 @@ export class AdminController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.usersService.createAdminUser(dto, user.userId);
+  }
+
+  @Patch('users/:id')
+  @Roles(RoleName.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Edit an admin user account (SUPER_ADMIN only)' })
+  updateAdminUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminUpdateUserDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.updateAdminUser(id, dto, user.userId);
   }
 
   @Patch('users/:id/status')
@@ -451,8 +511,8 @@ export class AdminController {
   }
 
   @Put('settings/:key')
-  @Roles(RoleName.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Update a system setting (SUPER_ADMIN only)' })
+  @Roles(RoleName.SUPER_ADMIN, RoleName.ADMIN)
+  @ApiOperation({ summary: 'Update a system setting (e.g., admin_notification_email)' })
   updateSetting(
     @Param('key') key: string,
     @Body() dto: AdminUpdateSettingDto,

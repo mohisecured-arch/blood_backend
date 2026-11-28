@@ -209,6 +209,15 @@ async function main() {
       description: 'Public organization contact & identity configuration (configure real details in Admin Settings)',
       isPublic: true,
     },
+    {
+      key: 'admin_notification_email',
+      valueJson: {
+        email: process.env.SEED_SUPER_ADMIN_EMAIL?.trim() || '',
+        enabled: true,
+      },
+      description: 'Admin email address notified when a new urgent blood request is submitted',
+      isPublic: false,
+    },
   ];
 
   for (const setting of defaultSettings) {

@@ -52,6 +52,13 @@ export function renderNotificationTemplate(
         messageBn: `আপনার ${vars.units ?? 1} ব্যাগ রক্তদানের তথ্য নুরনগর ব্লাড ব্যাংকে সংরক্ষিত হয়েছে। মানবতার সেবায় আপনার অবদানের জন্য ধন্যবাদ!`,
         messageEn: `Your ${vars.units ?? 1} unit(s) blood donation has been recorded. Thank you for saving lives!`,
       };
+    case 'ADMIN_NEW_BLOOD_REQUEST':
+      return {
+        titleBn: `নতুন রক্তের আবেদন (${vars.bloodGroup ?? ''} - ${vars.urgencyLevel ?? ''}): ${vars.requestNumber ?? ''}`,
+        titleEn: `New Blood Request (${vars.bloodGroup ?? ''} - ${vars.urgencyLevel ?? ''}): ${vars.requestNumber ?? ''}`,
+        messageBn: `নুরনগর ব্লাড ব্যাংকে একটি নতুন রক্তের আবেদন জমা হয়েছে।\n\nআবেদন নম্বর: ${vars.requestNumber ?? ''}\nরোগীর নাম: ${vars.patientName ?? ''}\nরক্তের গ্রুপ: ${vars.bloodGroup ?? ''} (${vars.unitsNeeded ?? 1} ব্যাগ)\nহাসপাতাল: ${vars.hospital ?? ''}\nএলাকা: ${vars.location ?? ''}\nযোগাযোগকারী: ${vars.contactPersonName ?? ''}\nযোগাযোগ নম্বর: ${vars.contactPhone ?? ''}\n\nঅনুগ্রহ করে অ্যাডমিন পোর্টাল থেকে আবেদনটি যাচাই ও রক্তদাতা নির্বাচন করুন।`,
+        messageEn: `A new blood request has been submitted.\n\nRequest #: ${vars.requestNumber ?? ''}\nPatient: ${vars.patientName ?? ''}\nBlood Group: ${vars.bloodGroup ?? ''} (${vars.unitsNeeded ?? 1} unit/s)\nHospital: ${vars.hospital ?? ''}\nLocation: ${vars.location ?? ''}\nContact Person: ${vars.contactPersonName ?? ''}\nContact Phone: ${vars.contactPhone ?? ''}\n\nPlease review and assign a matching donor in the Admin Portal.`,
+      };
     default:
       return {
         titleBn: 'নুরনগর ব্লাড ব্যাংক বিজ্ঞপ্তি',
