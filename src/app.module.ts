@@ -9,7 +9,10 @@ import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { CorrelationIdMiddleware } from './common/middleware/correlation-id.middleware';
-import { buildRedisConnectionOptions } from './common/utils/redis-config.util';
+import {
+  buildRedisConnectionOptions,
+  isRedisConfigured,
+} from './common/utils/redis-config.util';
 import { AdminModule } from './modules/admin/admin.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -75,10 +78,13 @@ import { PrismaModule } from './prisma/prisma.module';
         const isMockTest =
           config.get<string>('NODE_ENV') === 'test' &&
           process.env.RUN_LIVE_DB_E2E !== 'true';
+        const prodWithoutRedis =
+          config.get<string>('NODE_ENV') === 'production' &&
+          !isRedisConfigured(config);
         return {
           connection: {
             ...buildRedisConnectionOptions(config),
-            ...(isMockTest
+            ...(isMockTest || prodWithoutRedis
               ? {
                   lazyConnect: true,
                   enableOfflineQueue: false,

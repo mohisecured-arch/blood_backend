@@ -9,6 +9,13 @@ export interface RedisConnectionConfig {
   tls?: Record<string, never>;
 }
 
+export function isRedisConfigured(config: ConfigService): boolean {
+  return Boolean(
+    config.get<string>('REDIS_URL')?.trim() ||
+      config.get<string>('REDIS_HOST')?.trim(),
+  );
+}
+
 /**
  * Resolves Redis connection options from REDIS_URL (used by Render Key Value / managed Redis)
  * or discrete REDIS_HOST / REDIS_PORT / REDIS_PASSWORD environment variables.
