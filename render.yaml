@@ -3,10 +3,9 @@ services:
     name: nurnagar-blood-bank-api
     runtime: node
     region: singapore
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build
-    preDeployCommand: npx prisma migrate deploy && npx tsx prisma/seed.ts
-    startCommand: node dist/src/main.js
+    startCommand: npm run render:start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
